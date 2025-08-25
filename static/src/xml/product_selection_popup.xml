@@ -2,7 +2,6 @@
     <t t-name="Plugin_Leal.ProductSelectionPopup" owl="1">
         <Dialog
             title="props.title"
-            onClose="cancel"
             size="'xl'"
         >
             <div class="modal-body" style="max-height: 80vh; overflow-y: auto; padding: 15px;">
@@ -31,9 +30,9 @@
                                             <div t-att-class="this.isProductAvailable(product) ? 'py-1' : 'py-2'"></div>
                                             <!-- Imagen y descripción -->
                                             <div style="width: 20%;" class="p-0">
-                                                <img t-if="this.shouldShowPosImage(product)" t-att-src="this.getProductImageUrl(product)" class="img img-fluid" t-att-alt="product.premio" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" style="max-width: 100%; border-radius: 8px; object-fit: cover; margin-left: 4px;" />
+                                                <img t-att-src="this.getProductImageUrl(product)" class="img img-fluid" t-att-alt="product.premio" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';" style="max-width: 100%; border-radius: 8px; object-fit: cover; margin-left: 4px;" />
                                             </div>
-                                            <div t-att-style="this.shouldShowPosImage(product) ? 'width: 80%;' : 'width: 100%;'" class="m-0 p-0 ml-1">
+                                            <div t-att-style="this.shouldShowPosImage(product) ? 'width: 80%;' : 'width: 80%;'" class="m-0 p-0 ml-1">
                                                 <div t-att-class="!this.isProductAvailable(product) ? 'row px-2' : 'row'">
                                                     <span class=" col-12 h6 text-bold text-break">
                                                         <t t-out="product.premio"></t>

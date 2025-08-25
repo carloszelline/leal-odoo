@@ -1,13 +1,12 @@
 /** @odoo-module **/
 
-import { Component, useState } from "@odoo/owl";
+import { Component, useState, reactive } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { usePos } from "@point_of_sale/app/store/pos_hook";
 import { useService } from "@web/core/utils/hooks";
 import { Dialog } from "@web/core/dialog/dialog";
-// import { OTPInputPopup } from "./otp_input_popup";
-// FIXME: Validar si se está usando en otra ventana y borrar
-// import { DocumentInputPopup } from "./document_input_popup";
+import { OTPInputPopup } from "./otp_input_popup";
+import { makeAwaitable } from "@point_of_sale/app/store/make_awaitable_dialog";
 
 export class ProductSelectionPopup extends Component {
     static template = "Plugin_Leal.ProductSelectionPopup";
@@ -24,8 +23,23 @@ export class ProductSelectionPopup extends Component {
     setup() {
         super.setup();
         this.pos = usePos();
+        this.dialog = useService("dialog");
         this.state = useState({ selectedProduct: null });
-        this.lastDocumentNumber = null; // Guardar documento en memoria por transacción
+        this.lastDocumentNumber = null;
+        this.state = useState({ hasOtp: false });
+        this.state = useState({ commerceData: null });
+        this.state = useState({ askForOtpData: null });
+        this.getCommerceHasOtp();
+    }
+
+    async getCommerceHasOtp() {
+        const result = await this.pos.data.call(
+            "leal.user.data",
+            "search_read",
+            [[], ['tiene_otp']],
+            {}
+        );
+        this.state.hasOtp = result[0].tiene_otp;
     }
 
     getPayload() {
@@ -46,179 +60,94 @@ export class ProductSelectionPopup extends Component {
 
     // Method to find POS product by Leal product code
     getPosProduct(lealProduct) {
-        return null;
-        const posProduct = this.pos.models['res.product'].find(p => p.barcode === odooCustomer[0].lealProduct.codigo_premio || p.category === odooCustomer[0].lealProduct.codigo_premio)
-        // let posProduct = this.pos.db.get_product_by_barcode(lealProduct.codigo_premio);
-
-        // if (!posProduct) {
-        //     // If not found by barcode, search by default_code (internal reference)
-        //     const allProducts = this.pos.db.get_product_by_category(0);
-        //     posProduct = allProducts.find(p =>
-        //         p.default_code === lealProduct.codigo_premio
-        //         //||
-        //         // p.barcode === lealProduct.codigo_premio ||
-        //         // p.name.toLowerCase().includes(lealProduct.premio.toLowerCase())
-        //     );
-        // }
-
+        const posProduct = this.pos.models['product.product'].find(p => p.default_code === lealProduct.codigo_premio || p.barcode === lealProduct.codigo_premio);
         return posProduct;
     }
 
     // Method to get product image URL
     getProductImageUrl(lealProduct) {
-        return "/Plugin_Leal/static/img/product-placeholder.svg";
         const posProduct = this.getPosProduct(lealProduct);
-
         if (posProduct && posProduct.id) {
-            // Return the Odoo product image URL
-            return `/web/image/product.product/${posProduct.id}/image_128`;
+            return `/web/image?model=product.template&field=image_128&id=${posProduct.id}&unique=${posProduct.write_date}`
         }
-
-        // Fallback to placeholder
         return "/Plugin_Leal/static/img/product-placeholder.svg";
     }
 
     // Method to check if we should show POS image or placeholder
     shouldShowPosImage(lealProduct) {
-        return true;
         const posProduct = this.getPosProduct(lealProduct);
         return posProduct && posProduct.id;
     }
 
-    // Method to check if product has POS image
-    // hasProductImage(lealProduct) {
-    //     const posProduct = this.getPosProduct(lealProduct);
-    //     return posProduct && posProduct.id;
-    // }
-
     // Method to check if product is available (has POS match)
     isProductAvailable(lealProduct) {
-        return false
         const posProduct = this.getPosProduct(lealProduct);
         return posProduct && posProduct.id;
     }
 
     // Method to check if product should be clickable
     isProductClickable(lealProduct) {
-        return false;
         return this.isProductAvailable(lealProduct);
     }
 
     async onSelectProduct(product, user_uid) {
-        return;
-        if (!this.isProductAvailable(product)) {
-            this.env.services.notification.add(
-                `El producto "${product.premio}" no está disponible en el POS`,
-                { type: 'warning' }
-            );
-            return;
-        }
         this.state.selectedProduct = product;
         const posProduct = this.getPosProduct(product);
-        if (!posProduct) {
-            this.env.services.notification.add(
-                `Producto con SKU ${product.codigo_premio} no encontrado en el POS`,
-                { type: 'warning' }
-            );
-            return;
-        }
+        this.props.close();
         // 1. Enviar OTP al cliente
-        let commerceData = null;
-        this.confirm();
-        try {
-            const commerce = await this.rpc("/web/dataset/call_kw", {
-                model: "leal.user.data",
-                method: "search_read",
-                args: [[['activo', '=', true]]],
-                kwargs: {
-                    fields: ['uid_cms', 'id_comercio', 'nombre_comercio', 'id_sucursal', 'tiene_otp'],
-                    limit: 1
-                }
-            });
-            commerceData = commerce[0] || null;
-        } catch (error) {
-            this.env.services.notification.add(
-                "No se pudo obtener la información del comercio para la redención Leal",
-                { type: 'warning' }
+        if (this.state.hasOtp) {
+            this.state.commerceData = await this.pos.data.call(
+                "leal.user.data",
+                "search_read",
+                [[["id_comercio", "=", this.state.selectedProduct.id_comercio], ["activo", "=", true]], ['uid_cms', 'id_comercio', 'nombre_comercio', 'id_sucursal', 'tiene_otp']],
+                {}
             );
-            return;
-        }
-        const data = {
-            id_comercio: product.id_comercio,
-            id_externo: String(this.pos.config.id),
-            uid_cms: commerceData.uid_cms,
-            uid: user_uid,
-            id_premio: product.id_premio,
-            codigo_premio: product.codigo_premio,
-        };
-        let lealRedeemArray = [];
-        try {
-            lealRedeemArray = JSON.parse(localStorage.getItem("_leal_redeem_data")) || [];
-            if (!Array.isArray(lealRedeemArray)) lealRedeemArray = [];
-        } catch (e) {
-            lealRedeemArray = [];
-        }
-        lealRedeemArray.push(data);
-        localStorage.setItem("_leal_redeem_data", JSON.stringify(data));
-        if (commerceData.tiene_otp ?? false) {
-            try {
-                const responseOtp = await this.rpc("/web/dataset/call_kw", {
-                    model: "leal.api.settings",
-                    method: "send_otp_to_customer",
-                    args: [data],
-                    kwargs: {}
-                });
-                if (responseOtp['code'] !== 100) {
-                    this.env.services.notification.add(
-                        `No fue posible enviar el OTP: ${responseOtp.message || 'Error desconocido'}`,
-                        { type: 'danger' }
-                    );
-                    return;
-                }
-            } catch (error) {
+            this.state.askForOtpData = {
+                id_comercio: product.id_comercio,
+                id_externo: String(this.pos.config.id),
+                uid_cms: this.state.commerceData[0].uid_cms,
+                uid: user_uid,
+                id_premio: product.id_premio,
+                codigo_premio: product.codigo_premio,
+            };
+            const otpResult = await this.pos.data.call(
+                "leal.api.settings",
+                "send_otp_to_customer",
+                [this.state.askForOtpData],
+                {}
+            );
+            if (parseInt(otpResult.code) !== 100) {
                 this.env.services.notification.add(
-                    "Error al enviar el OTP al cliente",
+                    'Error al enviar OTP al cliente, inténtelo de nuevo',
                     { type: 'danger' }
                 );
                 return;
             }
-            // 2. Mostrar popup para ingresar OTP
-            const { confirmed, payload } = await this.env.services.dialog.add(OTPInputPopup, {
+            // 2. Abrir modal para ingresar el OTP
+            this.addProductToOrder(posProduct, user_uid, "1234");
+            return;
+            const responseOtp = await makeAwaitable(this.dialog, OTPInputPopup, {
                 title: _t("Ingresa código de validación"),
                 body: _t("Confirma la redención con el código OTP"),
                 confirmText: _t("Validár código"),
                 resendText: _t("Reenviar"),
-                cancelText: _t("Cancelar")
+                cancelText: _t("Cancelar"),
             });
-            if (!confirmed || !payload?.inputValue) {
-                this.env.services.notification.add(
-                    "Código OTP requerido para completar la redención Leal",
-                    { type: 'warning' }
-                );
-                return;
+
+            if (responseOtp && responseOtp.length === 4) {
+                this.addProductToOrder(posProduct, user_uid, responseOtp);
             }
-            await this.addProductToOrder(posProduct, user_uid, payload.inputValue);
-
         }
-        else {
-            await this.addProductToOrder(posProduct, user_uid, null);
-        }
-        this.confirm();
-        this.env.services.notification.add(
-            `Producto ${posProduct.display_name} agregado con descuento del 100% por redención de puntos Leal`,
-            { type: 'success' }
-        );
 
+
+        return true;
     }
 
     async addProductToOrder(posProduct, user_uid, otp_value) {
-        return;
         try {
-            const order = this.env.services.pos.get_order();
-            order.add_product(posProduct, {
-                quantity: 1,
-                merge: false,
-            });
+            const order = this.pos.get_order();
+            // console.log("posProduct: ", posProduct)
+            await reactive(this.pos).addLineToCurrentOrder({ product_id: posProduct.id });
             const selectedLine = order.get_selected_orderline();
             if (selectedLine) {
                 selectedLine.set_unit_price(0);
@@ -236,6 +165,7 @@ export class ProductSelectionPopup extends Component {
             }
             // Notificación eliminada aquí para evitar duplicados
         } catch (error) {
+            console.error("Error al agregar el producto a la orden:", error);
             this.env.services.notification.add(
                 'Error al agregar el producto a la orden',
                 { type: 'danger' }

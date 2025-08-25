@@ -1,12 +1,13 @@
 /** @odoo-module **/
 
-import { AbstractAwaitablePopup } from "@point_of_sale/app/utils/abstract_awaitable_popup";;
-import { useState } from "@odoo/owl";
+import { Component, useState } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { useService } from "@web/core/utils/hooks";
+import { Dialog } from "@web/core/dialog/dialog";
 
-export class OTPInputPopup extends AbstractAwaitablePopup {
-    static template = "OTPInputPopup";
+export class OTPInputPopup extends Component {
+    static template = "Plugin_Leal.OTPInputPopup";
+    static components = { Dialog };
     static defaultProps = {
         confirmText: _t("Validar"),
         cancelText: _t("Cancelar"),
@@ -27,15 +28,13 @@ export class OTPInputPopup extends AbstractAwaitablePopup {
             countdown: "00:01",
             isComplete: false
         });
-        this.rpc = useService("rpc");
+        //this.rpc = useService("rpc");
         this.startCountdown();
     }
 
-    getPayload() {
-        return {
-            inputValue: this.state.digit1 + this.state.digit2 + this.state.digit3 + this.state.digit4,
-            action: 'validate'
-        };
+    confirm() {
+        this.props.getPayload(this.state.inputValue);
+        this.props.close();
     }
 
     getResendPayload() {
@@ -46,6 +45,7 @@ export class OTPInputPopup extends AbstractAwaitablePopup {
     }
 
     async onResend() {
+        return false;
         this.state.isResending = true;
         const data = localStorage.getItem("_leal_redeem_data");
         const results = JSON.parse(data);

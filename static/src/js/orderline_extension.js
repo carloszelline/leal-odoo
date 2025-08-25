@@ -1,10 +1,9 @@
 /** @odoo-module **/
-
-import { Order } from "@point_of_sale/app/store/pos_store";
+import { PosOrderline } from "@point_of_sale/app/models/pos_order_line";
 import { patch } from "@web/core/utils/patch";
 
 // Extender el modelo Orderline para persistir datos de Leal
-patch(Orderline.prototype, {
+patch(PosOrderline.prototype, {
 
     // Sobrescribir export_as_JSON para incluir datos de Leal
     export_as_JSON() {
