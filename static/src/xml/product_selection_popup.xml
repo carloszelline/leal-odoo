@@ -3,6 +3,7 @@
         <Dialog
             title="props.title"
             size="'xl'"
+            footer="false"
         >
             <div class="modal-body" style="max-height: 80vh; overflow-y: auto; padding: 15px;">
                     <div class="container-fluid">

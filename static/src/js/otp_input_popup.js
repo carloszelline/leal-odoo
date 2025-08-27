@@ -44,6 +44,11 @@ export class OTPInputPopup extends Component {
         };
     }
 
+    cancel() {
+        this.props.getPayload(null);
+        this.props.close();
+    }
+
     async onResend() {
         return false;
         this.state.isResending = true;

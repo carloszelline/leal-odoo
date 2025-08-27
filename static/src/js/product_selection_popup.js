@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, useState, reactive } from "@odoo/owl";
+import { Component, useState, reactive, onWillUnmount } from "@odoo/owl";
 import { _t } from "@web/core/l10n/translation";
 import { usePos } from "@point_of_sale/app/store/pos_hook";
 import { useService } from "@web/core/utils/hooks";
@@ -24,11 +24,15 @@ export class ProductSelectionPopup extends Component {
         super.setup();
         this.pos = usePos();
         this.dialog = useService("dialog");
-        this.state = useState({ selectedProduct: null });
+        this.state = useState({
+            selectedProduct: null,
+            hasOtp: false,
+            commerceData: null,
+            askForOtpData: null,
+            totalLealRewardPoints: 0,
+            lealRedeemData: localStorage.getItem('leal_redeem_data') ? JSON.parse(localStorage.getItem('leal_redeem_data')) : []
+        });
         this.lastDocumentNumber = null;
-        this.state = useState({ hasOtp: false });
-        this.state = useState({ commerceData: null });
-        this.state = useState({ askForOtpData: null });
         this.getCommerceHasOtp();
     }
 
@@ -96,6 +100,7 @@ export class ProductSelectionPopup extends Component {
         this.props.close();
         // 1. Enviar OTP al cliente
         if (this.state.hasOtp) {
+            this.env.services.ui.block();
             this.state.commerceData = await this.pos.data.call(
                 "leal.user.data",
                 "search_read",
@@ -117,6 +122,7 @@ export class ProductSelectionPopup extends Component {
                 {}
             );
             if (parseInt(otpResult.code) !== 100) {
+                this.env.services.ui.unblock();
                 this.env.services.notification.add(
                     'Error al enviar OTP al cliente, inténtelo de nuevo',
                     { type: 'danger' }
@@ -124,8 +130,7 @@ export class ProductSelectionPopup extends Component {
                 return;
             }
             // 2. Abrir modal para ingresar el OTP
-            this.addProductToOrder(posProduct, user_uid, "1234");
-            return;
+            this.env.services.ui.unblock();
             const responseOtp = await makeAwaitable(this.dialog, OTPInputPopup, {
                 title: _t("Ingresa código de validación"),
                 body: _t("Confirma la redención con el código OTP"),
@@ -134,11 +139,27 @@ export class ProductSelectionPopup extends Component {
                 cancelText: _t("Cancelar"),
             });
 
+            // FIXME: Descomentar arriba
+            // let responseOtp = "1234";
+
             if (responseOtp && responseOtp.length === 4) {
-                this.addProductToOrder(posProduct, user_uid, responseOtp);
+                this.env.services.ui.unblock();
+                const orderlines = this.pos.get_order().get_orderlines();
+                const existsReward = orderlines.find((orderline) => {
+                    return orderline.product_id.default_code === this.state.selectedProduct.codigo_premio;
+                });
+                // Si el producto ya existe en la orden, actualizar la cantidad
+                // Solo si el comertcio no tiene OTP
+                if (existsReward && existsReward.id && !this.state.hasOtp) {
+                    existsReward.set_quantity(existsReward.get_quantity() + 1);
+                    this.state.totalLealRewardPoints = existsReward.get_quantity() * this.state.selectedProduct.puntos;
+                }
+                else {
+                    this.state.totalLealRewardPoints = this.state.totalLealRewardPoints + this.state.selectedProduct.puntos;
+                    this.addProductToOrder(posProduct, user_uid, responseOtp);
+                }
             }
         }
-
 
         return true;
     }
@@ -146,13 +167,14 @@ export class ProductSelectionPopup extends Component {
     async addProductToOrder(posProduct, user_uid, otp_value) {
         try {
             const order = this.pos.get_order();
-            // console.log("posProduct: ", posProduct)
             await reactive(this.pos).addLineToCurrentOrder({ product_id: posProduct.id });
             const selectedLine = order.get_selected_orderline();
             if (selectedLine) {
                 selectedLine.set_unit_price(0);
                 selectedLine.set_discount(100);
                 const lealRedemptionData = {
+                    "odoo_id": selectedLine.id,
+                    "odoo_order_uuid": order.uuid,
                     "id_comercio": this.state.selectedProduct.id_comercio,
                     "id_sucursal": null,
                     "uid_customer": user_uid,
@@ -162,6 +184,9 @@ export class ProductSelectionPopup extends Component {
                     "redimido": false,
                 };
                 selectedLine.set_leal_redeem_data(lealRedemptionData);
+                // selectedLine.setNote(JSON.stringify(lealRedemptionData));
+                this.state.lealRedeemData.push(lealRedemptionData);
+                localStorage.setItem('leal_redeem_data', JSON.stringify(this.state.lealRedeemData));
             }
             // Notificación eliminada aquí para evitar duplicados
         } catch (error) {

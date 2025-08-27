@@ -11,7 +11,6 @@ import { useService } from "@web/core/utils/hooks";
 import { CustomerSearchPopup } from "./customer_search_popup";
 import { ProductSelectionPopup } from "./product_selection_popup";
 
-console.log("TestButton component loaded");
 
 patch(ControlButtons.prototype, {
     setup() {
@@ -19,12 +18,13 @@ patch(ControlButtons.prototype, {
         this.state = useState({ partner: null });
         this.pos = usePos();
         this.dialog = useService("dialog");
-        this.state = useState({ mostrarBoton: false });
-        this.state = useState({ valor_por_punto_redencion: 0 });
-        this.state = useState({ redencion_abierta: 0 });
-        this.state = useState({ authorizedProducts: [] });
-        this.state = useState({ customerUID: null });
-        this.state = useState({ customerName: null });
+        this.numberBuffer = useService("number_buffer");
+        this.state = useState({ mostrarBoton: false, valor_por_punto_redencion: 0, redencion_abierta: 0, authorizedProducts: [], customerUID: null, customerName: null });
+        // this.state = useState({ valor_por_punto_redencion: 0 });
+        // this.state = useState({ redencion_abierta: 0 });
+        // this.state = useState({ authorizedProducts: [] });
+        // this.state = useState({ customerUID: null });
+        // this.state = useState({ customerName: null });
         this.loadMostrarBotonConfig();
     },
 
@@ -44,6 +44,7 @@ patch(ControlButtons.prototype, {
     },
 
     async onClick() {
+        this.env.services.ui.block();
         const currentOrder = this.pos.get_order();
         let lealUser;
 
@@ -55,6 +56,7 @@ patch(ControlButtons.prototype, {
             {}
         );
         if (!tokenResult.success) {
+            this.env.services.ui.unblock();
             let title = "Token Inválido";
             let message = `Error: ${tokenResult.message}`;
 
@@ -83,6 +85,7 @@ patch(ControlButtons.prototype, {
 
         if (currentPartner) {
             if (!currentPartner.vat || currentPartner.vat.trim() === '') {
+                this.env.services.ui.unblock();
                 this.dialog.add(ConfirmationDialog, {
                     title: _t("Documento requerido"),
                     body: _t(`El cliente ${currentPartner.name} no tiene documento configurado.\n\nPor favor configure el documento del cliente antes de continuar.`),
@@ -106,6 +109,7 @@ patch(ControlButtons.prototype, {
                 this.state.customerUID = lealUser.uid;
                 this.state.customerName = currentPartner.name;
             } else {
+                this.env.services.ui.unblock();
                 this.dialog.add(ConfirmationDialog, {
                     title: _t("Cliente no encontrado en Leal"),
                     body: _t(`El cliente ${currentPartner.name} con documento ${currentPartner.vat} no fue encontrado en Leal.`),
@@ -117,6 +121,7 @@ patch(ControlButtons.prototype, {
         }
         else {
             // No hay cliente seleccionado - mostrar popup de búsqueda
+            this.env.services.ui.unblock();
             const payload = await makeAwaitable(this.dialog, CustomerSearchPopup, {
                 title: _t("Buscar Cliente en Leal"),
                 confirmText: _t("Buscar"),
@@ -174,6 +179,7 @@ patch(ControlButtons.prototype, {
 
         const products = this.state.authorizedProducts.data.premios || [];
         if (this.state.authorizedProducts.success && products && products.length > 0) {
+            this.env.services.ui.unblock();
             this.dialog.add(ProductSelectionPopup, {
                 title: _t("Beneficios disponibles para ") + this.state.customerName,
                 products: products,

@@ -39,9 +39,10 @@
             'Plugin_Leal/static/src/js/customer_search_popup.js',
             'Plugin_Leal/static/src/js/otp_input_popup.js',
             'Plugin_Leal/static/src/js/product_selection_popup.js',
-            # 'Plugin_Leal/static/src/js/payment_extension.js',
+            'Plugin_Leal/static/src/js/payment_extension.js',
             'Plugin_Leal/static/src/js/orderline_extension.js',
-            # 'Plugin_Leal/static/src/js/payment_utils.js',
+            'Plugin_Leal/static/src/js/payment_utils.js',
+            'Plugin_Leal/static/src/js/pos_order_extension.js',
             # 'Plugin_Leal/static/src/js/leal_points_choice_popup.js',
             # 'Plugin_Leal/static/src/js/paymentline_extension.js',
             # XML

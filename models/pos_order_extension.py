@@ -57,3 +57,32 @@ class PosMakePayment(models.TransientModel):
 
         res = super(PosMakePayment, self).check()
         return res
+
+class PosOrderLine(models.Model):
+    _inherit = 'pos.order.line'
+
+    leal_redeem_data = fields.Json(string="Leal Redeem Data", default={})
+
+    def _get_fields_for_order_line(self):
+        fields = super()._get_fields_for_order_line()
+        fields.append('leal_redeem_data')
+        return fields
+
+    @api.model
+    def create(self, vals):
+        if 'leal_redeem_data' not in vals:
+            vals['leal_redeem_data'] = {}
+        return super(PosOrderLine, self).create(vals)
+
+class PosOrder(models.Model):
+    _inherit = 'pos.order'
+
+    @api.model
+    def _order_line_fields(self, line, session_id=None):
+        fields_data = super()._order_line_fields(line, session_id)
+        # Asegurar que leal_redeem_data esté siempre presente
+        if 'leal_redeem_data' not in line[2]:
+            fields_data[2]['leal_redeem_data'] = {}
+        else:
+            fields_data[2]['leal_redeem_data'] = line[2]['leal_redeem_data']
+        return fields_data

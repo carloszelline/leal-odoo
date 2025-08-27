@@ -3,7 +3,7 @@ import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_d
 import { _t } from "@web/core/l10n/translation";
 import { CustomerSearchPopup } from "./customer_search_popup";
 import { OTPInputPopup } from "./otp_input_popup";
-import { LealPointsChoicePopup } from "./leal_points_choice_popup";
+// import { LealPointsChoicePopup } from "./leal_points_choice_popup";
 
 export function isRefund(order) {
     const orderlines = order.get_orderlines();
@@ -272,6 +272,9 @@ export async function calculateAuthValue(env, lealUser) {
     })
 
     const totalAmountLeal = lealUser.puntos_activos * (valor_por_punto_redencion[0].config_value_int);
+
+    //FIXME: quitar return
+    return;
 
     // Mostrar popup para redimir puntos
     const { confirmed, useAll, monto } = await env.services.dialog.add(LealPointsChoicePopup, {
