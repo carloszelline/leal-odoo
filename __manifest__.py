@@ -8,14 +8,10 @@
     """,
     'author': "Leal Colombia SAS",
     'website': "https://www.leal.co",
-    'category': 'Sales/Point of Sale', # Categoría más específica
+    'category': 'Sales/Point of Sale',
     'version': '18.0.1.0.0',
     'price': 0.00,
     'currency': 'USD',
-    
-    # CORRECCIÓN 1: Ruta del icono corregida a la ubicación estándar.
-    'icon': 'Plugin_Leal/static/description/icon.png',
-
     'depends': ['base', 'point_of_sale'],
     'data': [
         'security/ir.model.access.csv',
@@ -55,7 +51,6 @@
         ],
     },
     
-    # CORRECCIÓN 2: Se usan barras '/' y la imagen principal va primero.
     'images': [
         'Plugin_Leal/static/description/images/PantallaInicial.png', # Imagen de portada
         'Plugin_Leal/static/description/images/BuscaClientes.png',

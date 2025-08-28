@@ -8,83 +8,92 @@ import { LealPointsChoicePopup } from "./leal_points_choice_popup";
 
 
 export function isRefund(order) {
+    console.log("Validando si la orden es una devolución...", order);
     const orderlines = order.get_orderlines();
     const isRefund = orderlines.some(line => line.refunded_orderline_id);
     return isRefund;
 }
 
-export async function refundAction(order, env) {
+export async function refundAction(order, env, pos) {
     const orderlines = order.get_orderlines();
     for (const orderline of orderlines) {
         if (orderline.refunded_orderline_id) {
-            const originalOrderPayments = await env.services.rpc("/web/dataset/call_kw", {
-                model: "leal.redeem.response",
-                method: "get_order_from_orderline_id",
-                args: [orderline.refunded_orderline_id],
-                kwargs: {}
-            });
+            const originalOrderPayments = await pos.data.call(
+                "leal.redeem.response",
+                "get_order_from_orderline_id",
+                [orderline.refunded_orderline_id.id]
+            );
 
             const originalLealPayment = originalOrderPayments.find(p => p.name.toLowerCase() === 'leal');
-            console.log("originalLealPayment: ", originalLealPayment);
 
             if (originalLealPayment) {
                 const lealAmount = originalLealPayment.amount;
-                const currentPaymentLines = order.get_paymentlines();
-                const currentLealPaymentLine = currentPaymentLines.find(pl => pl.payment_method.name.toLowerCase() === 'leal');
+                const currentPaymentLines = order.payment_ids;
+                const currentLealPaymentLine = currentPaymentLines.find(pl => pl.payment_method_id.name.toLowerCase() === 'leal');
 
                 if (!currentLealPaymentLine || Math.abs(currentLealPaymentLine.get_amount()) !== lealAmount) {
+                    env.services.ui.unblock();
                     env.services.dialog.add(ConfirmationDialog, {
                         title: _t("Error en Devolución Leal"),
                         body: _t(`La devolución debe incluir el método de pago Leal por el mismo valor que la compra original ($${lealAmount.toFixed(2)}). Por favor, revise los métodos de devolución.`),
                         confirmLabel: _t("Entendido"),
                     });
-                    return;
+                    return false;
                 }
             }
             break;
         }
     }
-    const originalOrderName = await env.services.rpc("/web/dataset/call_kw", {
-        model: "leal.redeem.response",
-        method: "get_ticket_code_from_orderline_id",
-        args: [orderlines[0].refunded_orderline_id],
-        kwargs: {}
-    });
 
-    const lealOrder = await env.services.rpc("/web/dataset/call_kw", {
-        model: "leal.redeem.response",
-        method: "find_order_by_partial_invoice",
-        args: [originalOrderName],
-        kwargs: {}
-    });
+    const originalOrderName = await pos.data.call(
+        "leal.redeem.response",
+        "get_ticket_code_from_orderline_id",
+        [orderlines[0].refunded_orderline_id.id],
+        {}
+    );
 
+
+    const lealOrder = await pos.data.call(
+        "leal.redeem.response",
+        "find_order_by_partial_invoice",
+        [originalOrderName],
+        {}
+    );
     const refund_data = {
         id_comercio: lealOrder[0].id_comercio || "",
-        id_sucursal: lealOrder[0].id_sucursal || "",
+        id_externo: pos.config.id.toString(),
         uid: lealOrder[0].uid_customer || "",
         id_transaccion: lealOrder[0].id_transaccion || "",
-        nota: `Anulación el ${new Date().toISOString()} hecho por ${env.services.user.name}`,
+        nota: `Anulación el ${new Date().toISOString()} hecho por ${pos.user.name}`,
     }
 
-    const resp_refund = await env.services.rpc("/web/dataset/call_kw", {
-        model: "leal.api.settings",
-        method: "refund_order",
-        args: [refund_data],
-        kwargs: {},
-    });
+    const resp_refund = await pos.data.call(
+        "leal.api.settings",
+        "refund_order",
+        [refund_data],
+        {}
+    );
+    console.log("Orden anulada: ", resp_refund);
     if (resp_refund.code !== 100) {
+        env.services.ui.unblock();
+        if (resp_refund.message.includes("no ha sido encontrada")) {
+            return true;
+        }
+
         env.services.dialog.add(ConfirmationDialog, {
             title: _t("Error al Anular Orden"),
             body: _t(`No se pudo anular la orden en Leal. Error: ${resp_refund.message}`),
             confirmLabel: _t("Entendido"),
         });
-        //return;
+        return false;
     }
     else {
+        env.services.ui.unblock();
         env.services.notification.add(
             "Puntos Leal anulados correctamente.",
             { type: 'success' }
         );
+        return true;
     }
 }
 
@@ -260,12 +269,6 @@ export async function calculateAuthValue(env, pos, lealUser) {
     const currentOrder = env.services.pos.get_order();
     const totalAmount = currentOrder.get_total_with_tax();
 
-    // const valor_por_punto_redencion = await env.services.rpc("/web/dataset/call_kw", {
-    //     model: "leal.user.config",
-    //     method: "search_read",
-    //     args: [[['config_key', '=', 'valor_por_punto_redencion']]],
-    //     kwargs: {}
-    // })
 
     const valor_por_punto_redencion = await pos.data.call(
         "leal.user.config",

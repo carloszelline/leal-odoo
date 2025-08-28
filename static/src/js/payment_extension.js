@@ -78,8 +78,8 @@ patch(PaymentScreen.prototype, {
 
         //Lógica para la anulación Leal
         if (isRefund(order)) {
-            refundAction(order, this.env);
-            super.validateOrder(isForceValidate);
+            const response = await refundAction(order, this.env, this.pos);
+            if (response) super.validateOrder(isForceValidate);
             return;
         }
 
@@ -192,7 +192,7 @@ patch(PaymentScreen.prototype, {
                             valor_redencion: orderline?.get_price_with_tax() || 0,
                             id_comercio: this.state.commerceData.id_comercio,
                             id_sucursal: this.state.commerceData.id_sucursal,
-                            odoo_ticket_code: order.ticketCode,
+                            odoo_ticket_code: order.ticket_code,
                             odoo_product_id: product.codigo_premio === 'DISC_LEAL' ? null : orderline.product_id.id,
                             no_factura: order.name
                         }],
@@ -436,7 +436,7 @@ patch(PaymentScreen.prototype, {
                                 valor_redencion: orderline.get_price_with_tax(),
                                 id_comercio: commerceData.id_comercio,
                                 id_sucursal: commerceData.id_sucursal,
-                                odoo_ticket_code: order.ticketCode,
+                                odoo_ticket_code: order.ticket_code,
                                 odoo_product_id: orderline.product.id,
                                 no_factura: order.name
                             }],
@@ -551,7 +551,7 @@ patch(PaymentScreen.prototype, {
                                         valor_redencion: lealData.id_premio,
                                         id_comercio: lealData.id_comercio,
                                         id_sucursal: lealData.id_sucursal,
-                                        odoo_ticket_code: order.ticketCode,
+                                        odoo_ticket_code: order.ticket_code,
                                         odoo_product_id: null,
                                         no_factura: order.name
                                     }],
