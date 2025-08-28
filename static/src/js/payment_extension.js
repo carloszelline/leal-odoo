@@ -6,18 +6,18 @@ import { patch } from "@web/core/utils/patch";
 import { useService } from "@web/core/utils/hooks";
 import { OTPInputPopup } from "./otp_input_popup";
 import { _t } from "@web/core/l10n/translation";
-import { isRefund, refundAction } from "./payment_utils";
+import { isRefund, refundAction, validateToken, validateCustomer, calculateAuthValue, validateIfExistsOTP } from "./payment_utils";
 // import { validateToken, validateCustomer, calculateAuthValue, validateIfExistsOTP, renewOtp } from "./payment_utils";
 import { onWillStart, useState, onMounted } from "@odoo/owl";
 
 
 patch(PaymentScreen.prototype, {
-    setup() {
+    async setup() {
         super.setup();
         this.dialog = useService("dialog");
         this.state = useState({
             redencion_abierta: 0,
-            hideLealPayment: true,
+            hideLealPayment: false,
             commerceData: null,
             redeemResponse: null,
             data_redencion: null,
@@ -25,34 +25,38 @@ patch(PaymentScreen.prototype, {
             hasLealProducts: false,
         });
 
-        this.payment_methods_from_config = this.removeLealPaymentMethod()
+        // this.payment_methods_from_config = this.removeLealPaymentMethod()
 
         onWillStart(async () => {
-            this.env.services.ui.block();
-            try {
-                const result = await this.pos.data.call(
-                    "leal.user.config",
-                    "search_read",
-                    [[["config_key", "=", "redencion_abierta"]], ["config_value_int"], 0, 1]
-                );
-                const config = result && result[0];
-                if (config && config.config_value_int === 0) {
-                    this.state.hideLealPayment = true;
-                } else {
-                    this.state.hideLealPayment = false;
-                }
-            } catch (error) {
-                this.env.services.ui.unblock();
-                console.error("[LEAL] Error al verificar la configuración de redención abierta:", error);
-            } finally {
-                this.env.services.ui.unblock();
-            }
+            this.payment_methods_from_config = await this.removeLealPaymentMethod();
+        });
 
+        onMounted(() => {
+            const payments = document.getElementsByClassName("paymentmethod");
+            for (const pay of payments) {
+                const name = pay.children[0].children[1].innerText.toLowerCase();
+                if (name.includes('leal')) {
+                    pay.classList.add('leal-yellow-bg');
+                }
+            }
         });
     },
 
-    removeLealPaymentMethod() {
+    async removeLealPaymentMethod() {
         const allPaymentMethods = this.pos.config.payment_method_ids;
+        const result = await this.pos.data.call(
+            "leal.user.config",
+            "search_read",
+            [[["config_key", "=", "redencion_abierta"]], ["config_value_int"], 0, 1]
+        );
+
+        this.state.redencion_abierta = result[0].config_value_int || 0;
+
+
+        const config = result && result[0];
+        if (config && config.config_value_int === 0) {
+            this.state.hideLealPayment = true;
+        }
 
         // Si hideLealPayment está activo, excluir el método de pago 'Leal'
         if (this.state.hideLealPayment) {
@@ -189,7 +193,7 @@ patch(PaymentScreen.prototype, {
                             id_comercio: this.state.commerceData.id_comercio,
                             id_sucursal: this.state.commerceData.id_sucursal,
                             odoo_ticket_code: order.ticketCode,
-                            odoo_product_id: orderline.product_id.id,
+                            odoo_product_id: product.codigo_premio === 'DISC_LEAL' ? null : orderline.product_id.id,
                             no_factura: order.name
                         }],
                     );
@@ -202,10 +206,12 @@ patch(PaymentScreen.prototype, {
                         id_comercio: product.id_comercio,
                         id_externo: String(this.pos.config.id),
                         uid_cms: this.state.commerceData.uid_cms,
-                        uid: product.uid_customer,
-                        id_premio: product.id_premio,
-                        codigo_premio: product.codigo_premio,
+                        uid: product.uid_customer
                     };
+                    if (product.codigo_premio !== 'DISC_LEAL') {
+                        this.state.askForOtpData.id_premio = product.id_premio;
+                        this.state.askForOtpData.codigo_premio = product.codigo_premio;
+                    }
                     const otpResult = await this.pos.data.call(
                         "leal.api.settings",
                         "send_otp_to_customer",
@@ -242,7 +248,13 @@ patch(PaymentScreen.prototype, {
                         product.otp_value = otp_value;
                         product.redimido = false;
                         this.state.lealRedeemData = this.state.lealRedeemData.filter(p => {
-                            if (p.odoo_id === product.odoo_id.id && p.odoo_order_uuid === product.odoo_order_uuid) {
+                            if (p.codigo_premio === 'DISC_LEAL') {
+                                p.otp_value = otp_value;
+                                p.redimido = false;
+
+                                return p;
+                            }
+                            else if (p.odoo_id === product.odoo_id.id && p.odoo_order_uuid === product.odoo_order_uuid) {
                                 p.otp_value = otp_value;
                                 p.redimido = false;
                             }
@@ -556,69 +568,62 @@ patch(PaymentScreen.prototype, {
 
         return super.validateOrder(isForceValidate);
     },
-    // // Método para agregar una nueva línea de pago leal
-    // // Validar si el comercio permite redención abierta
-    // // Si no, mostrar mensaje de error y no agregar la línea de pago
-    // async addNewPaymentLine(paymentMethod) {
-    //     const order = this.pos.get_order();
 
-    //     // Si es un reembolso, permitir agregar la línea de pago sin las validaciones de Leal.
-    //     if (isRefund(order)) {
-    //         super.addNewPaymentLine(paymentMethod);
-    //         return;
-    //     }
+    // Método para agregar una nueva línea de pago leal
+    // Validar si el comercio permite redención abierta
+    // Si no, mostrar mensaje de error y no agregar la línea de pago
+    async addNewPaymentLine(paymentMethod) {
+        this.env.services.ui.block();
+        const order = this.pos.get_order();
+        // Si es un reembolso, permitir agregar la línea de pago sin las validaciones de Leal.
+        if (isRefund(order)) {
+            super.addNewPaymentLine(paymentMethod);
+            this.env.services.ui.unblock();
+            return;
+        }
+        if (paymentMethod.name.toLowerCase() === 'leal' || paymentMethod.code === 'leal') {
+            try {
+                if (this.state.redencion_abierta === 0) {
+                    this.env.services.notification.add(
+                        "No está permitido usar el método de pago Leal en este comercio.",
+                        { type: 'danger' }
+                    );
+                    this.env.services.ui.unblock();
+                    return;
+                }
 
-    //     // Si el método de pago es 'Leal', validar redencion_abierta
-    //     if (paymentMethod.name.toLowerCase() === 'leal' || paymentMethod.code === 'leal') {
-    //         try {
-    //             const result = await this.rpc("/web/dataset/call_kw", {
-    //                 model: "leal.user.config",
-    //                 method: "search_read",
-    //                 args: [[['config_key', '=', 'redencion_abierta']]],
-    //                 kwargs: {}
-    //             });
+                const token = await validateToken(this.pos, this.env);
+                if (!token) {
+                    this.env.services.ui.unblock();
+                    return;
+                }
+                const customer = await validateCustomer(this.pos, this.dialog, this.env);
+                if (!customer) {
+                    this.env.services.ui.unblock();
+                    return;
+                }
+                const amountToRedeem = await calculateAuthValue(this.env, this.pos, customer);
+                if (amountToRedeem === undefined || amountToRedeem <= 0) {
+                    return;
+                }
 
-    //             const config = result && result[0];
-    //             if (!config || config.config_value_int === 0) {
-    //                 this.env.services.notification.add(
-    //                     "No está permitido usar el método de pago Leal en este comercio.",
-    //                     { type: 'danger' }
-    //                 );
-    //                 return;
-    //             }
+                await validateIfExistsOTP(this.env, this.pos, this.dialog, customer, amountToRedeem, paymentMethod);
 
-    //             // Si está permitido, continuar con el flujo normal de compra
-    //             const token = await validateToken(this.env);
-    //             if (!token) {
-    //                 // La notificación ya se muestra dentro de validateToken
-    //                 return;
-    //             }
 
-    //             const customer = await validateCustomer(this.env, order);
-    //             if (!customer) {
-    //                 // La notificación ya se muestra dentro de validateCustomer
-    //                 return;
-    //             }
+            } catch (error) {
+                this.env.services.ui.unblock();
+                console.error("Error en el flujo de pago Leal:", error);
+                this.env.services.notification.add(
+                    "Ocurrió un error al procesar el pago con Leal.",
+                    { type: 'danger' }
+                );
+            }
+            this.env.services.ui.unblock();
+            this.state.lealRedeemData = localStorage.getItem('leal_redeem_data') ? JSON.parse(localStorage.getItem('leal_redeem_data')) : [];
+            return;
+        }
+        this.env.services.ui.unblock();
 
-    //             const amountToRedeem = await calculateAuthValue(this.env, customer);
-    //             if (amountToRedeem === undefined || amountToRedeem <= 0) {
-    //                 // El usuario canceló o el monto es inválido
-    //                 return;
-    //             }
-
-    //             await validateIfExistsOTP(this.env, customer, amountToRedeem);
-
-    //         } catch (error) {
-    //             console.error("Error en el flujo de pago Leal:", error);
-    //             this.env.services.notification.add(
-    //                 "Ocurrió un error al procesar el pago con Leal.",
-    //                 { type: 'danger' }
-    //             );
-    //         }
-    //         return; // Detener la ejecución para no llamar a super.addNewPaymentLine dos veces
-    //     }
-
-    //     // Para cualquier otro método de pago, usar el comportamiento por defecto.
-    //     super.addNewPaymentLine(paymentMethod);
-    // }
+        super.addNewPaymentLine(paymentMethod);
+    }
 });

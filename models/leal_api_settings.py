@@ -416,7 +416,7 @@ class LealApiSettings(models.Model):
     @api.model
     def search_customer(self, document_number):
         """Busca un cliente por su número de documento en la API de Leal"""
-        _logger.info(f"Buscando cliente con documento: {document_number}")
+        _logger.info(f"[LEAL] Buscando cliente con documento: {document_number}")
         
         try:
             
@@ -433,7 +433,7 @@ class LealApiSettings(models.Model):
             
             search_url = f"{config.api_url}/usu_usuarios/buscar_usuario/{user.id_comercio}/{document_number}"
             
-            _logger.info(f"Buscando cliente en: {search_url} con documento: {document_number}")
+            _logger.info(f"[LEAL] Buscando cliente en: {search_url} con documento: {document_number}")
             
             response = requests.get(search_url,
                                    headers=headers, 
@@ -452,7 +452,7 @@ class LealApiSettings(models.Model):
                 }
             else:
                 error_message = result.get('message', 'Cliente no encontrado')
-                _logger.warning(f"Cliente no encontrado: {error_message}")
+                _logger.warning(f"[LEAL] Cliente no encontrado: {error_message}")
                 
                 return {
                     'success': False,
@@ -461,14 +461,14 @@ class LealApiSettings(models.Model):
                 }
                 
         except requests.exceptions.RequestException as e:
-            _logger.error(f"Error de conexión al buscar cliente: {str(e)}")
+            _logger.error(f"[LEAL] Error de conexión al buscar cliente: {str(e)}")
             return {
                 'success': False,
                 'message': f"Error de conexión: {str(e)}",
                 'data': None
             }
         except Exception as e:
-            _logger.error(f"Error al buscar cliente: {str(e)}")
+            _logger.error(f"[LEAL] Error al buscar cliente: {str(e)}")
             return {
                 'success': False,
                 'message': f"Error: {str(e)}",
@@ -557,17 +557,17 @@ class LealApiSettings(models.Model):
             response.raise_for_status()
             result = response.json()
             
-            _logger.info(f"Enviando OTP a cliente: {data}")
+            _logger.info(f"[LEAL] Enviando OTP a cliente: {data}")
             return result
         except requests.exceptions.RequestException as e:
-            _logger.error(f"Error de conexión al enviar el OTP: {str(e)}")
+            _logger.error(f"[LEAL] Error de conexión al enviar el OTP: {str(e)}")
             return {
                 'success': False,
                 'message': f"Error de conexión: {str(e)}",
                 'data': None
             }
         except Exception as e:
-            _logger.error(f"Error al enviar el OTP: {str(e)}")
+            _logger.error(f"[LEAL] Error al enviar el OTP: {str(e)}")
             return {
                 'success': False,
                 'message': f"Error: {str(e)}",

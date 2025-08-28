@@ -43,7 +43,7 @@
             'Plugin_Leal/static/src/js/orderline_extension.js',
             'Plugin_Leal/static/src/js/payment_utils.js',
             'Plugin_Leal/static/src/js/pos_order_extension.js',
-            # 'Plugin_Leal/static/src/js/leal_points_choice_popup.js',
+            'Plugin_Leal/static/src/js/leal_points_choice_popup.js',
             # 'Plugin_Leal/static/src/js/paymentline_extension.js',
             # XML
             'Plugin_Leal/static/src/xml/custom_control_button.xml',
@@ -51,7 +51,7 @@
             'Plugin_Leal/static/src/xml/customer_search_popup.xml',
             'Plugin_Leal/static/src/xml/otp_input_popup.xml',
             'Plugin_Leal/static/src/xml/product_selection_popup.xml',
-            # 'Plugin_Leal/static/src/xml/leal_points_choice_popup.xml',
+            'Plugin_Leal/static/src/xml/leal_points_choice_popup.xml',
         ],
     },
     

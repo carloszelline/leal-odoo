@@ -3,7 +3,9 @@ import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_d
 import { _t } from "@web/core/l10n/translation";
 import { CustomerSearchPopup } from "./customer_search_popup";
 import { OTPInputPopup } from "./otp_input_popup";
-// import { LealPointsChoicePopup } from "./leal_points_choice_popup";
+import { makeAwaitable } from "@point_of_sale/app/store/make_awaitable_dialog";
+import { LealPointsChoicePopup } from "./leal_points_choice_popup";
+
 
 export function isRefund(order) {
     const orderlines = order.get_orderlines();
@@ -138,17 +140,15 @@ export async function refundActionDiscItem(order, env) {
     }
 }
 
-export async function validateToken(env) {
+export async function validateToken(pos, env) {
     // Verificar que el token está activo
-    const tokenResult = await env.services.rpc("/web/dataset/call_kw", {
-        model: "leal.api.settings",
-        method: "get_token_for_frontend",
-        args: [],
-        kwargs: {}
-    });
-
+    const tokenResult = await pos.data.call(
+        "leal.api.settings",
+        "get_token_for_frontend",
+        [],
+        {}
+    );
     if (!tokenResult.success) {
-        // Token inválido - mostrar error
         let title = "Token Inválido";
         let message = `Error: ${tokenResult.message}`;
 
@@ -161,25 +161,30 @@ export async function validateToken(env) {
         }
 
         message += "\n\n Vaya a:\nConfiguraciones → Técnico → Leal Redeem";
-
-        env.services.dialog.add(ConfirmationDialog, {
+        env.services.ui.unblock();
+        this.dialog.add(ConfirmationDialog, {
             title: _t(title),
             body: _t(message),
-            confirmLabel: _t("Entendido"),
+            confirmText: _t("Entendido"),
+            cancelText: _t("Cerrar")
         });
         return;
+
     }
     return tokenResult.token;
 }
 
-export async function validateCustomer(env, currentOrder) {
+export async function validateCustomer(pos, dialog, env) {
     let customerUID;
     let lealUser;
-    const currentPartner = currentOrder.get_partner();
+    const currentOrder = pos.get_order();
     let customerName = null;
 
+
+    const currentPartner = currentOrder.get_partner();
+
     if (currentPartner) {
-        if (!currentPartner.vat || currentPartner.vat.trim() === '') {
+        if (!currentPartner.vat || currentPartner === false) {
             env.services.dialog.add(ConfirmationDialog, {
                 title: _t("Documento requerido"),
                 body: _t(`El cliente ${currentPartner.name} no tiene documento configurado.\n\nPor favor configure el documento del cliente antes de continuar.`),
@@ -192,13 +197,12 @@ export async function validateCustomer(env, currentOrder) {
 
     if (currentPartner && currentPartner.vat) {
         // Cliente ya seleccionado - buscar directamente en Leal con su documento
-        const customerSearchResult = await env.services.rpc("/web/dataset/call_kw", {
-            model: "leal.api.settings",
-            method: "search_customer",
-            args: [currentPartner.vat],
-            kwargs: {}
-        });
-
+        const customerSearchResult = await pos.data.call(
+            "leal.api.settings",
+            "search_customer",
+            [currentPartner.vat],
+            {}
+        );
 
         if (customerSearchResult.success && customerSearchResult.data && customerSearchResult.data.length > 0) {
             // FIXME: Se deja el último resultado cuando vienen duplicados
@@ -206,6 +210,7 @@ export async function validateCustomer(env, currentOrder) {
             customerUID = lealUser.uid;
             customerName = currentPartner.name;
         } else {
+            env.services.ui.unblock();
             env.services.dialog.add(ConfirmationDialog, {
                 title: _t("Cliente no encontrado en Leal"),
                 body: _t(`El cliente ${currentPartner.name} con documento ${currentPartner.vat} no fue encontrado en Leal.`),
@@ -215,69 +220,64 @@ export async function validateCustomer(env, currentOrder) {
         }
     } else {
         // No hay cliente seleccionado - mostrar popup de búsqueda
-        const { confirmed, payload } = await env.services.dialog.add(CustomerSearchPopup, {
+        env.services.ui.unblock();
+        const payload = await makeAwaitable(dialog, CustomerSearchPopup, {
             title: _t("Buscar Cliente en Leal"),
             confirmText: _t("Buscar"),
-            cancelText: _t("Cancelar")
+            cancelText: _t("Cancelar"),
         });
-
-        if (confirmed && payload.selectedCustomer) {
+        if (payload && payload.selectedCustomer) {
             const customerData = payload.selectedCustomer;
-
             // Validar que el documento existe en Odoo POS
-            const odooCustomer = await env.services.rpc("/web/dataset/call_kw", {
-                model: "res.partner",
-                method: "search_read",
-                args: [[['vat', '=', customerData.cedula]]],
-                kwargs: {
-                    fields: ['id', 'name', 'vat'],
-                    limit: 1
-                }
-            });
-
+            const odooCustomer = await pos.data.call(
+                "res.partner",
+                "search_read",
+                [[["vat", "=", customerData.cedula]], ['id', 'name', 'vat'], 0, 1]
+            );
             if (!odooCustomer || odooCustomer.length === 0) {
-                env.services.dialog.add(ConfirmationDialog, {
+                dialog.add(ConfirmationDialog, {
                     title: _t("Cliente no encontrado"),
                     body: _t(`El cliente con documento ${customerData.cedula} no existe en el sistema Odoo.\n\nPor favor registre al cliente antes de continuar.`),
-                    confirmLabel: _t("Entendido"),
                 });
                 return;
             }
-
-            const posCustomer = env.services.pos.db.get_partner_by_id(odooCustomer[0].id);
+            const posCustomer = pos.models['res.partner'].find(p => p.id === odooCustomer[0].id);
             if (posCustomer) {
                 currentOrder.set_partner(posCustomer);
             }
             lealUser = customerData;
-            customerUID = customerData.uid;
-            customerName = customerData.fullname;
             return lealUser;
-        } else {
+        }
+        else {
             return;
         }
     }
     return lealUser;
 }
 
-export async function calculateAuthValue(env, lealUser) {
+export async function calculateAuthValue(env, pos, lealUser) {
     // Calcular el valor de autorización
     const currentOrder = env.services.pos.get_order();
     const totalAmount = currentOrder.get_total_with_tax();
 
-    const valor_por_punto_redencion = await env.services.rpc("/web/dataset/call_kw", {
-        model: "leal.user.config",
-        method: "search_read",
-        args: [[['config_key', '=', 'valor_por_punto_redencion']]],
-        kwargs: {}
-    })
+    // const valor_por_punto_redencion = await env.services.rpc("/web/dataset/call_kw", {
+    //     model: "leal.user.config",
+    //     method: "search_read",
+    //     args: [[['config_key', '=', 'valor_por_punto_redencion']]],
+    //     kwargs: {}
+    // })
+
+    const valor_por_punto_redencion = await pos.data.call(
+        "leal.user.config",
+        "search_read",
+        [[['config_key', '=', 'valor_por_punto_redencion']], ['config_value_int'], 0, 1]
+    );
 
     const totalAmountLeal = lealUser.puntos_activos * (valor_por_punto_redencion[0].config_value_int);
 
-    //FIXME: quitar return
-    return;
-
     // Mostrar popup para redimir puntos
-    const { confirmed, useAll, monto } = await env.services.dialog.add(LealPointsChoicePopup, {
+    env.services.ui.unblock();
+    const { confirmed, useAll, monto } = await makeAwaitable(env.services.dialog, LealPointsChoicePopup, {
         puntos: lealUser.puntos_activos,
         valorPesos: totalAmountLeal,
         confirmText: _t("Confirmar"),
@@ -293,17 +293,35 @@ export async function calculateAuthValue(env, lealUser) {
     return montoRedimir;
 }
 
-export async function validateIfExistsOTP(env, lealUser, montoRedimir) {
+export async function validateIfExistsOTP(env, pos, dialog, lealUser, montoRedimir, paymentMethod) {
+    env.services.ui.block();
     const currentOrder = env.services.pos.get_order();
-    const commerce = await env.services.rpc("/web/dataset/call_kw", {
-        model: "leal.user.data",
-        method: "search_read",
-        args: [[['activo', '=', true]]],
-        kwargs: {
-            fields: ['uid_cms', 'id_comercio', 'nombre_comercio', 'id_sucursal', 'tiene_otp'],
-            limit: 1
+    // Validación si ya se agregó la línea de pago Leal
+    for (const p of currentOrder.payment_ids) {
+        if (p.payment_method_id && p.payment_method_id.name.toLowerCase() === 'leal') {
+            env.services.ui.unblock();
+            p.set_amount(montoRedimir);
+            let leal_redeem_data = localStorage.getItem('leal_redeem_data') ? JSON.parse(localStorage.getItem('leal_redeem_data')) : []
+            for (const lr of leal_redeem_data) {
+                if (lr.codigo_premio === 'DISC_LEAL' && lr.uid_customer === lealUser.uid) {
+                    lr.id_premio = montoRedimir;
+                }
+            }
+            localStorage.setItem('leal_redeem_data', JSON.stringify(leal_redeem_data));
+
+            env.services.notification.add(
+                "Se actualizó el monto del pago Leal.",
+                { type: 'warning' }
+            );
+            return;
         }
-    });
+    }
+
+    const commerce = await env.services.pos.data.call(
+        "leal.user.data",
+        "search_read",
+        [[['activo', '=', true]], ['uid_cms', 'id_comercio', 'nombre_comercio', 'id_sucursal', 'tiene_otp'], 0, 1],
+    );
     const commerceData = commerce[0] || null;
     if (commerceData) {
         if (commerceData.tiene_otp) {
@@ -316,57 +334,49 @@ export async function validateIfExistsOTP(env, lealUser, montoRedimir) {
                 uid: lealUser.uid,
             };
 
-            await env.services.rpc("/web/dataset/call_kw", {
-                model: "leal.api.settings",
-                method: "send_otp_to_customer",
-                args: [data],
-                kwargs: {}
-            });
+            await env.services.pos.data.call(
+                "leal.api.settings",
+                "send_otp_to_customer",
+                [data],
+            );
 
-            const { confirmed, payload } = await env.services.dialog.add(OTPInputPopup, {
+            env.services.ui.unblock();
+            const responseOtp = await makeAwaitable(dialog, OTPInputPopup, {
                 title: _t("Ingrese OTP"),
                 confirmText: _t("Validar"),
                 cancelText: _t("Cancelar"),
                 commerceData: commerceData
             });
 
-            if (!confirmed || !payload?.inputValue) return;
-
-            const otp = payload?.inputValue;
+            if (!responseOtp || responseOtp === undefined || responseOtp === "") {
+                this.env.services.notification.add(
+                    "Código OTP requerido para completar la redención Leal",
+                    { type: 'warning' }
+                );
+                this.env.services.ui.unblock();
+                return;
+            }
 
             if (montoRedimir > 0) {
-                // Buscar método de pago Leal por nombre o código (case-insensitive)
-                const lealPaymentMethod = env.services.pos.payment_methods.find(
-                    (pm) => (pm.name && pm.name.trim().toLowerCase() === 'leal') || (pm.code && pm.code.trim().toLowerCase() === 'leal')
-                );
-                if (lealPaymentMethod) {
-                    // 1. Agregar la línea de pago primero
-                    currentOrder.add_paymentline(lealPaymentMethod);
-                    const paymentLine = currentOrder.selected_paymentline;
+                // 1. Agregar la línea de pago primero
+                // const paymentLine = currentOrder.selected_paymentline;
 
-                    // 2. Ahora, usar la línea de pago para establecer los datos y el monto
-                    if (paymentLine) {
-                        paymentLine.set_leal_redeem_data({
-                            uid_customer: lealUser.uid,
-                            id_comercio: commerceData.id_comercio,
-                            id_sucursal: commerceData.id_sucursal,
-                            id_premio: montoRedimir,
-                            codigo_premio: "DISC_LEAL",
-                            otp_value: otp,
-                            redimido: false
-                        });
-                        paymentLine.set_amount(montoRedimir);
-                    }
-                } else {
-                    // Log de métodos disponibles para depuración
-                    console.warn("Métodos de pago disponibles:", env.services.pos.payment_methods.map(pm => ({ name: pm.name, code: pm.code })));
-                    env.services.dialog.add(ConfirmationDialog, {
-                        title: _t("Método de pago Leal no disponible"),
-                        body: _t("No se encontró el método de pago 'Leal' en la configuración del POS.\n\nPor favor verifique la configuración en el punto de venta.\n\nMétodos disponibles: " + env.services.pos.payment_methods.map(pm => pm.name || pm.code).join(", ")),
-                        confirmLabel: _t("Entendido"),
-                    });
-                    return;
-                }
+                // 2. Ahora, usar la línea de pago para establecer los datos y el monto
+                //if (paymentLine) {
+                let leal_redeem_data = [];
+                leal_redeem_data.push({
+                    uid_customer: lealUser.uid,
+                    id_comercio: commerceData.id_comercio,
+                    id_sucursal: commerceData.id_sucursal,
+                    id_premio: montoRedimir,
+                    codigo_premio: "DISC_LEAL",
+                    otp_value: responseOtp,
+                    redimido: false
+                });
+                localStorage.setItem('leal_redeem_data', JSON.stringify(leal_redeem_data));
+                currentOrder.add_paymentline(paymentMethod);
+                currentOrder.payment_ids.at(-1).set_amount(montoRedimir);
+                // }
             }
             return;
         }
