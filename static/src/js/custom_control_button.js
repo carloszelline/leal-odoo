@@ -178,6 +178,16 @@ patch(ControlButtons.prototype, {
         );
 
         const products = this.state.authorizedProducts.data.premios || [];
+        if (products.length === 0) {
+            this.env.services.ui.unblock();
+            this.dialog.add(ConfirmationDialog, {
+                title: _t("No hay beneficios disponibles para ") + this.state.customerName,
+                body: _t("No hay beneficios disponibles para este cliente."),
+                confirmText: _t("Entendido"),
+                cancelText: _t("Cerrar")
+            });
+            return;
+        }
         if (this.state.authorizedProducts.success && products && products.length > 0) {
             this.env.services.ui.unblock();
             this.dialog.add(ProductSelectionPopup, {
