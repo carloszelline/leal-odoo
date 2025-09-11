@@ -59,6 +59,11 @@ class LealApiSettings(models.Model):
         default=False,
         help="Permite crear facturas con valor de $0 para productos de Leal Redeem"
     )
+    hidden_characters = fields.Integer(
+        string='Cantidad de caracteres ocultos', 
+        help="Cantidad de caracteres ocultos para el código de redención campañas",
+        default=4
+    )
     
     def _valid_field_parameter(self, field, parameter):
         # Permitir el parámetro 'password' para el campo password
@@ -224,7 +229,7 @@ class LealApiSettings(models.Model):
                 record.write({'is_authenticated': False})
                 raise UserError(f"Error durante la autenticación: {str(e)}")
     
-    def get_valid_token(self):
+    def get_valid_token(self, type: str = None):
         """Obtiene un token válido, renovándolo si es necesario"""
         self.ensure_one()
         
@@ -247,49 +252,54 @@ class LealApiSettings(models.Model):
             else:
                 # Si no hay refresh_token, re-autenticar
                 self.authenticate_api()
-        return self.access_token
+        return self.access_token if type == None else self.access_token_ct
     
     def _refresh_token(self):
         """Renueva el token usando refresh_token"""
         self.ensure_one()
-        
-        if not self.refresh_token:
-            raise UserError('No hay refresh token disponible.')
-        
-        # Obtener datos del usuario para incluir id_cms e id_sucursal
-        user_data = self.get_user_data()
-        if not user_data:
-            raise UserError('No se encontraron datos del usuario. No se puede renovar el token.')
-        
-        refresh_data = {
-            'refresh_token': self.refresh_token,
-            'uid_cms': user_data.uid_cms,
-            'id_sucursal': user_data.id_sucursal
-        }
         _logger.info(f"Renovando token para usuario: {self.username}")
-        data_token = self._generate_new_access_token(refresh_data)
-        self.write({
-            'access_token': data_token.get('access_token', ''),
-            'refresh_token': data_token.get('refresh_token', ''),
-            'token_expires_at': data_token.get('token_expires_at', ''),
-            'last_auth_date': fields.Datetime.now()
-        })
+        self.authenticate_api()
+        return
+        ## Se cambia la función para volverse a autenticar y no usar el refresh token. 
+        # if not self.refresh_token:
+        #     raise UserError('No hay refresh token disponible.')
         
-        if self.access_token_ct and self.refresh_token_ct:
-            # Renovar también el token CT si existe
-            refresh_data_ct = {
-                'refresh_token': self.refresh_token_ct,
-                'uid_cms': user_data.uid_cms,
-                'id_sucursal': user_data.id_sucursal
-            }
-            _logger.info(f"Renovando token CT para usuario: {self.username}")
-            data_token_ct = self._generate_new_access_token(refresh_data_ct)
-            self.write({
-                'access_token_ct': data_token_ct.get('access_token', ''),
-                'refresh_token_ct': data_token_ct.get('refresh_token', ''),
-                'token_expires_at_ct': data_token_ct.get('token_expires_at', ''),
-                'last_auth_date': fields.Datetime.now()
-            })
+        # # Obtener datos del usuario para incluir id_cms e id_sucursal
+        # user_data = self.get_user_data()
+        # if not user_data:
+        #     raise UserError('No se encontraron datos del usuario. No se puede renovar el token.')
+        
+        # refresh_data = {
+        #     'refresh_token': self.refresh_token,
+        #     'uid_cms': user_data.uid_cms,
+        #     'id_sucursal': user_data.id_sucursal
+        # }
+        # _logger.info(f"Renovando token para usuario: {self.username}")
+        # data_token = self._generate_new_access_token(refresh_data)
+        # self.write({
+        #     'access_token': data_token.get('access_token', ''),
+        #     'refresh_token': data_token.get('refresh_token', ''),
+        #     'token_expires_at': data_token.get('token_expires_at', ''),
+        #     'last_auth_date': fields.Datetime.now()
+        # })
+        
+        # if self.access_token_ct and self.refresh_token_ct:
+        #     # Renovar también el token CT si existe
+        #     refresh_data_ct = {
+        #         'refresh_token': self.refresh_token_ct,
+        #         'uid_cms': user_data.uid_cms,
+        #         'id_sucursal': user_data.id_sucursal
+        #     }
+        #     _logger.info(f"Renovando token CT para usuario: {self.username}")
+        #     data_token_ct = self._generate_new_access_token(refresh_data_ct)
+        #     self.write({
+        #         'access_token_ct': data_token_ct.get('access_token', ''),
+        #         'refresh_token_ct': data_token_ct.get('refresh_token', ''),
+        #         'token_expires_at_ct': data_token_ct.get('token_expires_at', ''),
+        #         'last_auth_date': fields.Datetime.now()
+        #     })
+        # else:
+        #     _logger.info("No se encontraron tokens CT para renovar.")
 
     def _generate_new_access_token(self, refresh_data: str):
         try:
@@ -694,7 +704,92 @@ class LealApiSettings(models.Model):
             _logger.error(f"Error al obtener configuración {campo}: {str(e)}")
             return None
     
+    ## requridos para buscar campañas
     @api.model
-    def is_campaign(self, customer_uid):
-        ## Aca
-        return True
+    def search_costumer_campaigns(self, customer_uid):
+        try:
+            config = self.get_active_config()
+            user = config.get_user_data() 
+            token = config.get_valid_token('ct')
+            headers = {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Authorization': f'Bearer {token}'
+            }
+            
+            search_url = f"{config.api_url_ct}/crm/api/redemptions/v1/redemptions/get-campaign-redemption/{user.id_comercio}/{customer_uid}"
+            
+            response = requests.get(search_url, headers=headers, timeout=30)
+            
+            response.raise_for_status()
+            result = response.json()
+            
+            return result
+        except Exception as e:
+            _logger.error(f"Error al buscar campañas para usuario {customer_uid}: {str(e)}")
+            return e
+        
+    @api.model
+    def leal_accumulation(self, data):
+        """Solicita una acumulación de puntos a través del API"""
+        try:
+            config = self.get_active_config()
+            user = config.get_user_data()
+            token = config.get_valid_token()
+            if not token:
+                raise UserError('No hay token de autenticación válido. Por favor, autentíquese primero.')
+            
+            headers = {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Authorization': f'Bearer {token}'
+            }
+            
+            accumulation_url = f"{config.api_url}/usu_historial_puntos/cargar_factura/{user.id_comercio}"
+            response = requests.post(accumulation_url, headers=headers, timeout=30, json=data)
+            response.raise_for_status()
+            result = response.json()
+            
+            # Guardar la respuesta cuando code == 100
+            if result.get('code') == 100:
+                try:
+                    # Buscar la orden POS relacionada si existe
+                    pos_order = None
+                    customer = None
+                    
+                    # Intentar encontrar la orden por el número de factura
+                    if 'transaccion' in data and 'noFactura' in data['transaccion']:
+                        no_factura = data['transaccion']['noFactura']
+                        pos_order = self.env['pos.order'].search([('name', 'ilike', no_factura.split()[0])], limit=1)
+                    
+                    # Intentar encontrar el cliente por UID
+                    if data.get('uid'):
+                        # Buscar en leal.user.data por uid_cms
+                        leal_user_data = self.env['leal.user.data'].search([('uid_cms', '=', data['uid'])], limit=1)
+                        if leal_user_data:
+                            # Buscar cliente por correo electrónico si está disponible
+                            if leal_user_data.correo:
+                                customer = self.env['res.partner'].search([('email', '=', leal_user_data.correo)], limit=1)
+                            # Si no se encuentra por correo, buscar por nombre
+                            if not customer and leal_user_data.nombre:
+                                customer = self.env['res.partner'].search([('name', 'ilike', leal_user_data.nombre)], limit=1)
+                    
+                    self.env['leal.accumulate.response'].create_from_api_response(
+                        response_data=result,
+                        pos_order=pos_order,
+                        customer=customer
+                    )
+                    
+                    _logger.info(f"Respuesta de acumulación guardada exitosamente: {result.get('id_transaccion')}")
+                    
+                except Exception as save_error:
+                    _logger.error(f"Error al guardar la respuesta de acumulación: {str(data)}")
+            else:
+                error_message = result.get('message', 'Error al acumular puntos')
+                _logger.error(f"Error al acumular puntos: {data}")
+            
+            return result
+            
+        except Exception as e:
+            _logger.error(f"Error al acumular puntos: {str(e)}")
+            return e

@@ -428,3 +428,46 @@ export async function renewOtp(env, data_redencion) {
     data_redencion.OTP = payload?.inputValue;;
     return data_redencion;
 }
+
+export function updateProductsToCampaign(orderline) {
+    if (orderline.product_id.default_code == 'DISC_LEAL') {
+        return;
+    }
+    let tax = orderline.get_tax()
+    if (tax && tax.length > 0) {
+        tax = tax[0]
+    }
+    else {
+        tax = {
+            name: '0%',
+            amount: 0
+        }
+    }
+    // const totalUnit = parseFloat(orderline.price / orderline.quantity)
+    const ivaUnit = parseFloat(orderline.get_unit_price() * (tax.amount / 100))
+    console.log("orderline", orderline);
+    const data_campaign = {
+        "is_campaign": true,
+        "idLinea": orderline.id,
+        "codigoItem": orderline.product_id.name ?? '',
+        "descripcion": orderline.product_id.display_name ?? '',
+        "descripcionAdicional": `Categoría ${orderline.product_id.categ_id.name}`,
+        "cantidad": orderline.qty,
+        "precioTotal": orderline.get_price_with_tax(),
+        "precioUnidad": orderline.get_unit_price(),
+        "impuestoUnidad": ivaUnit,
+        "tipoImpuesto": `iva ${tax.name}`,
+        "descuento": 0,
+        "idExternoCategoria": "",
+        "nombreCategoria": "",
+        "odoo_id": orderline.id,
+        "odoo_order_uuid": orderline.uuid,
+    }
+    let leal_campaign_redeem_data = localStorage.getItem('leal_campaign_redeem_data') ? JSON.parse(localStorage.getItem('leal_campaign_redeem_data')) : []
+    const exists = leal_campaign_redeem_data.find(lc => lc.idLinea === orderline.id)
+    if (exists) {
+        leal_campaign_redeem_data.splice(leal_campaign_redeem_data.indexOf(exists), 1);
+    }
+    leal_campaign_redeem_data.push(data_campaign)
+    localStorage.setItem('leal_campaign_redeem_data', JSON.stringify(leal_campaign_redeem_data));
+}

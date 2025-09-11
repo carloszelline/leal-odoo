@@ -68,11 +68,13 @@ class PosOrderLine(models.Model):
         fields.append('leal_redeem_data')
         return fields
 
-    @api.model
-    def create(self, vals):
-        if 'leal_redeem_data' not in vals:
-            vals['leal_redeem_data'] = {}
-        return super(PosOrderLine, self).create(vals)
+    @api.model_create_multi
+    def create(self, vals_list):
+        # Ensure leal_redeem_data is present for each created line (batch-safe)
+        for vals in vals_list:
+            if 'leal_redeem_data' not in vals:
+                vals['leal_redeem_data'] = {}
+        return super(PosOrderLine, self).create(vals_list)
 
 class PosOrder(models.Model):
     _inherit = 'pos.order'

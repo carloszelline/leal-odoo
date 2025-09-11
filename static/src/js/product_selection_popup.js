@@ -139,9 +139,6 @@ export class ProductSelectionPopup extends Component {
                 cancelText: _t("Cancelar"),
             });
 
-            // FIXME: Descomentar arriba
-            // let responseOtp = "1234";
-
             if (responseOtp && responseOtp.length === 4) {
                 this.env.services.ui.unblock();
                 const orderlines = this.pos.get_order().get_orderlines();

@@ -35,4 +35,8 @@ export class DocumentInputPopup extends AbstractAwaitablePopup {
             this.confirm();
         }
     }
+    close() {
+        super.close();
+        this.state.inputValue = "";
+    }
 }

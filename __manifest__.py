@@ -13,6 +13,7 @@
     'price': 0.00,
     'currency': 'USD',
     'depends': ['base', 'point_of_sale'],
+    'icon': 'static/description/icon.png',
     'data': [
         'security/ir.model.access.csv',
         'views/views.xml',
@@ -40,6 +41,10 @@
             'Plugin_Leal/static/src/js/payment_utils.js',
             'Plugin_Leal/static/src/js/pos_order_extension.js',
             'Plugin_Leal/static/src/js/leal_points_choice_popup.js',
+            'Plugin_Leal/static/src/js/campaign_customer_extension.js',
+            'Plugin_Leal/static/src/js/campaign_details_popup.js',
+            'Plugin_Leal/static/src/js/campaign_redeem_utils.js',
+            'Plugin_Leal/static/src/js/promotion_code_popup.js',
             # 'Plugin_Leal/static/src/js/paymentline_extension.js',
             # XML
             'Plugin_Leal/static/src/xml/custom_control_button.xml',
@@ -48,16 +53,18 @@
             'Plugin_Leal/static/src/xml/otp_input_popup.xml',
             'Plugin_Leal/static/src/xml/product_selection_popup.xml',
             'Plugin_Leal/static/src/xml/leal_points_choice_popup.xml',
+            'Plugin_Leal/static/src/xml/campaign_details_popup.xml',
+            'Plugin_Leal/static/src/xml/promotion_code_popup.xml',
         ],
     },
     
     'images': [
-        'Plugin_Leal/static/description/images/PantallaInicial.png', # Imagen de portada
-        'Plugin_Leal/static/description/images/BuscaClientes.png',
-        'Plugin_Leal/static/description/images/SelecccionaProducto.png',
-        'Plugin_Leal/static/description/images/RedimeCodigoOTP.png',
-        'Plugin_Leal/static/description/images/ConfiguracionesMetododePago.png',
-        'Plugin_Leal/static/description/images/ProductoAgregadoGratis.png',
+        'static/description/images/PantallaInicial.png',
+        'static/description/images/BuscaClientes.png',
+        'static/description/images/SelecccionaProducto.png',
+        'static/description/images/RedimeCodigoOTP.png',
+        'static/description/images/ConfiguracionesMetododePago.png',
+        'static/description/images/ProductoAgregadoGratis.png',
     ],
     
     'installable': True,
