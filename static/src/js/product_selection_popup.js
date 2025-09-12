@@ -46,6 +46,10 @@ export class ProductSelectionPopup extends Component {
         this.state.hasOtp = result[0].tiene_otp;
     }
 
+    cancel() {
+        this.props.close();
+    }
+
     getPayload() {
         return {
             selectedProduct: this.state.selectedProduct,
@@ -159,6 +163,10 @@ export class ProductSelectionPopup extends Component {
                     this.addProductToOrder(posProduct, user_uid, responseOtp);
                 }
             }
+        }
+        else {
+            this.state.totalLealRewardPoints = this.state.totalLealRewardPoints + this.state.selectedProduct.puntos;
+            this.addProductToOrder(posProduct, user_uid, null);
         }
 
         return true;
