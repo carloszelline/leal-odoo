@@ -36,11 +36,12 @@
                                             </div>
                                             <div t-att-style="this.shouldShowPosImage(product) ? 'width: 80%;' : 'width: 80%;'" class="m-0 p-0 ml-1">
                                                 <div t-att-class="!this.isProductAvailable(product) ? 'row px-2' : 'row'">
-                                                    <span class=" col-12 h6 text-bold text-break p">
+                                                    <span class=" col-12 h6 text-bold text-break" style="margin-left: 6px;">
                                                         <t t-out="product.premio"></t>
                                                     </span>
-                                                    <span class="col-12 text-muted text-break" style="font-size: 12px;">
-                                                        <t t-out="product.descripcion_premio"></t>
+                                                    <span class="col-12 text-muted text-break" style="font-size: 12px; margin-left: 6px;">
+                                                        <t t-out="product.descripcion_premio"></t> - Código interno: 
+                                                        <t t-out="product.codigo_premio"></t>
                                                     </span>
                                                 </div>
                                             </div>
