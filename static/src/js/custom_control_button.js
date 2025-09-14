@@ -73,8 +73,6 @@ patch(ControlButtons.prototype, {
             this.dialog.add(ConfirmationDialog, {
                 title: _t(title),
                 body: _t(message),
-                confirmText: _t("Entendido"),
-                cancelText: _t("Cerrar")
             });
             return;
         }
@@ -89,8 +87,6 @@ patch(ControlButtons.prototype, {
                 this.dialog.add(ConfirmationDialog, {
                     title: _t("Documento requerido"),
                     body: _t(`El cliente ${currentPartner.name} no tiene documento configurado.\n\nPor favor configure el documento del cliente antes de continuar.`),
-                    confirmText: _t("Entendido"),
-                    cancelText: _t("Cerrar")
                 });
                 return;
             }
@@ -105,7 +101,8 @@ patch(ControlButtons.prototype, {
             );
             if (customerSearchResult.success && customerSearchResult.data && customerSearchResult.data.length > 0) {
                 // NOTE: Se deja el último resultado cuando vienen duplicados
-                lealUser = customerSearchResult.data[customerSearchResult.data.length - 1];
+                // lealUser = customerSearchResult.data[customerSearchResult.data.length - 1];
+                lealUser = customerSearchResult.data[0];
                 this.state.customerUID = lealUser.uid;
                 this.state.customerName = currentPartner.name;
             } else {
@@ -113,8 +110,6 @@ patch(ControlButtons.prototype, {
                 this.dialog.add(ConfirmationDialog, {
                     title: _t("Cliente no encontrado en Leal"),
                     body: _t(`El cliente ${currentPartner.name} con documento ${currentPartner.vat} no fue encontrado en Leal.`),
-                    confirmText: _t("Entendido"),
-                    cancelText: _t("Cerrar")
                 });
                 return;
             }
@@ -139,8 +134,6 @@ patch(ControlButtons.prototype, {
                     this.dialog.add(ConfirmationDialog, {
                         title: _t("Cliente no encontrado"),
                         body: _t(`El cliente con documento ${customerData.cedula} no existe en el sistema Odoo.\n\nPor favor registre al cliente antes de continuar.`),
-                        confirmText: _t("Entendido"),
-                        cancelText: _t("Cerrar")
                     });
                     return;
                 }
@@ -183,8 +176,6 @@ patch(ControlButtons.prototype, {
             this.dialog.add(ConfirmationDialog, {
                 title: _t("No hay beneficios disponibles para ") + this.state.customerName,
                 body: _t("No hay beneficios disponibles para este cliente."),
-                confirmText: _t("Entendido"),
-                cancelText: _t("Cerrar")
             });
             return;
         }
@@ -194,8 +185,6 @@ patch(ControlButtons.prototype, {
                 title: _t("Beneficios disponibles para ") + this.state.customerName,
                 products: products,
                 customer_uid: this.state.customerUID,
-                confirmText: _t("Seleccionar Producto"),
-                cancelText: _t("Cancelar")
             });
         }
         return;
