@@ -750,27 +750,20 @@ class LealApiSettings(models.Model):
             response.raise_for_status()
             result = response.json()
             
-            # Guardar la respuesta cuando code == 100
             if result.get('code') == 100:
                 try:
-                    # Buscar la orden POS relacionada si existe
                     pos_order = None
                     customer = None
                     
-                    # Intentar encontrar la orden por el número de factura
                     if 'transaccion' in data and 'noFactura' in data['transaccion']:
                         no_factura = data['transaccion']['noFactura']
                         pos_order = self.env['pos.order'].search([('name', 'ilike', no_factura.split()[0])], limit=1)
                     
-                    # Intentar encontrar el cliente por UID
                     if data.get('uid'):
-                        # Buscar en leal.user.data por uid_cms
                         leal_user_data = self.env['leal.user.data'].search([('uid_cms', '=', data['uid'])], limit=1)
                         if leal_user_data:
-                            # Buscar cliente por correo electrónico si está disponible
                             if leal_user_data.correo:
                                 customer = self.env['res.partner'].search([('email', '=', leal_user_data.correo)], limit=1)
-                            # Si no se encuentra por correo, buscar por nombre
                             if not customer and leal_user_data.nombre:
                                 customer = self.env['res.partner'].search([('name', 'ilike', leal_user_data.nombre)], limit=1)
                     
@@ -783,7 +776,7 @@ class LealApiSettings(models.Model):
                     _logger.info(f"Respuesta de acumulación guardada exitosamente: {result.get('id_transaccion')}")
                     
                 except Exception as save_error:
-                    _logger.error(f"Error al guardar la respuesta de acumulación: {str(data)}")
+                    _logger.error(f"Error al guardar la respuesta de acumulación: {str(save_error)}")
             else:
                 error_message = result.get('message', 'Error al acumular puntos')
                 _logger.error(f"Error al acumular puntos: {data}")
@@ -793,3 +786,43 @@ class LealApiSettings(models.Model):
         except Exception as e:
             _logger.error(f"Error al acumular puntos: {str(e)}")
             return e
+        
+    @api.model
+    def leal_campaign_redeem(self, data):
+        """Solicita una redención de puntos a través del API para caso de uso campañas"""
+        try:
+            config = self.get_active_config()
+            # user = config.get_user_data()
+            token = config.get_valid_token('ct')
+            if not token:
+                raise UserError('No hay token de autenticación válido. Por favor, autentíquese primero.')
+            headers = {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Authorization': f'Bearer {token}'
+            }
+            
+            redeem_url = f"{config.api_url_ct}/crm/api/redemptions/v1/redemptions/redeem-campaign"
+            response = requests.post(redeem_url, headers=headers, timeout=30, json=data)
+            response.raise_for_status()
+            result = response.json()
+            
+            if result.get('statusCode') == 200:
+                return {
+                    "status": "success",
+                    "message" : "Redención exitosa",
+                    "data": result,
+                }
+            else:
+                return {
+                    "status": "error",
+                    "message" : result.get('message', 'Error al redenciar puntos'),
+                    "data": result,
+                }
+                    
+        except Exception as e:
+            _logger.error(f"Error al redenciar puntos: {str(e)}")
+            return {
+                "status": "error",
+                "message" : e,
+            }

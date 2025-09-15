@@ -46,6 +46,22 @@ class LealCustomerCampaign(models.Model):
     created_date = fields.Datetime(string='Created Date', default=fields.Datetime.now)
     
     @api.model
+    def delete_customer_campaigns(self, customer_uid, pos_config_id):
+        """
+        Elimina todas las campañas asociadas a un cliente específico en un punto de venta.
+        """
+        campaigns = self.search([
+            ('customer_uid', '=', customer_uid),
+            ('pos_config_id', '=', pos_config_id)
+        ])
+        deleted_count = len(campaigns)
+        campaigns.unlink()
+        return {
+            'success': True,
+            'message': f'Se eliminaron {deleted_count} campañas para el cliente {customer_uid}'
+        }
+    
+    @api.model
     def save_customer_campaigns(self, customer_uid, campaigns_data, pos_config_id):
         """
         Guarda las campañas de un cliente específico para un punto de venta.
@@ -53,7 +69,7 @@ class LealCustomerCampaign(models.Model):
         """
         # Eliminar campañas existentes del cliente en este punto de venta
         existing_campaigns = self.search([
-            ('customer_uid', '=', customer_uid),
+            #('customer_uid', '=', customer_uid),
             ('pos_config_id', '=', pos_config_id)
         ])
         existing_campaigns.unlink()

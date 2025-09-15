@@ -10,8 +10,6 @@ export class PromotionCodePopup extends Component {
     static template = "Plugin_Leal.PromotionCodePopup";
     static components = { Dialog };
     static defaultProps = {
-        confirmText: _t("Confirmar"),
-        cancelText: _t("Cancelar"),
         title: _t("Código de Promoción"),
         body: _t("Ingrese los últimos dígitos del código de promoción"),
     };

@@ -125,12 +125,14 @@ export class ProductSelectionPopup extends Component {
                 [this.state.askForOtpData],
                 {}
             );
+            localStorage.setItem("_leal_redeem_data", JSON.stringify(this.state.askForOtpData));
             if (parseInt(otpResult.code) !== 100) {
                 this.env.services.ui.unblock();
                 this.env.services.notification.add(
                     'Error al enviar OTP al cliente, inténtelo de nuevo',
                     { type: 'danger' }
                 );
+                localStorage.removeItem("_leal_redeem_data");
                 return;
             }
             // 2. Abrir modal para ingresar el OTP

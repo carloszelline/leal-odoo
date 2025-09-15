@@ -8,7 +8,7 @@ import { OTPInputPopup } from "./otp_input_popup";
 import { _t } from "@web/core/l10n/translation";
 import { isRefund, refundAction, validateToken, validateCustomer, calculateAuthValue, validateIfExistsOTP, updateProductsToCampaign } from "./payment_utils";
 // import { validateToken, validateCustomer, calculateAuthValue, validateIfExistsOTP, renewOtp } from "./payment_utils";
-import { onWillStart, useState, onMounted, reactive } from "@odoo/owl";
+import { onWillStart, useState, onMounted, reactive, onWillUnmount } from "@odoo/owl";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { redeemCampaign } from "./campaign_redeem_utils";
 
@@ -43,6 +43,10 @@ patch(PaymentScreen.prototype, {
                     pay.classList.add('leal-yellow-bg');
                 }
             }
+        });
+
+        onWillUnmount(() => {
+            localStorage.removeItem("leal_campaign_redeem_data");
         });
     },
 
@@ -94,8 +98,6 @@ patch(PaymentScreen.prototype, {
                 this.dialog.add(ConfirmationDialog, {
                     title: _t("Error"),
                     body: _t("No se pudo redimir las campañas. Por favor, intente de nuevo."),
-                    confirmText: _t("Entendido"),
-                    cancelText: _t("Cerrar"),
                 });
                 this.env.services.ui.unblock();
                 return;
@@ -199,8 +201,6 @@ patch(PaymentScreen.prototype, {
 
                 try {
                     const orderline = orderlines.find(ol => ol.id === product.odoo_id);
-                    console.log("product", orderline);
-                    console.log("orderline", orderline);
                     await this.pos.data.call(
                         "leal.redeem.response",
                         "create_from_response",
@@ -317,8 +317,6 @@ patch(PaymentScreen.prototype, {
             }
         }
 
-        //TODO: Lógica para redencion abierta (Método de pago Leal)
-
         this.env.services.ui.unblock();
         localStorage.removeItem("leal_redeem_data");
         return super.validateOrder(isForceValidate);
@@ -363,29 +361,6 @@ patch(PaymentScreen.prototype, {
      */
     async getCampaigns() {
         try {
-            // const campaigns = await this.env.services.rpc("/web/dataset/call_kw", {
-            //     model: "leal.customer.campaign",
-            //     method: "search_read",
-            //     args: [[
-            //         ['active', '=', true]
-            //     ]],
-            //     kwargs: {
-            //         fields: [
-            //             'id',
-            //             'rule_type',
-            //             'reward_type',
-            //             'requirement_id',
-            //             'minimum_quantity',
-            //             'minimum_amount',
-            //             'max_discount_amount',
-            //             'benefit_unit_limit',
-            //             'reward',
-            //             'campaign_name',
-            //             'promotion_code',
-            //             'campaign_id'
-            //         ]
-            //     }
-            // });
             const campaigns = await this.pos.data.call(
                 "leal.customer.campaign",
                 "search_read",
@@ -421,12 +396,11 @@ patch(PaymentScreen.prototype, {
 
         try {
             // Validación para producto - producto
-            // HACK: Revisado
+            // NOTE: Revisado V18.0
             if (campaign.rule_type === 'product' && campaign.reward_type === 'product') {
-                return;
                 const orderlines = order.get_orderlines();
                 const hasRequiredProduct = orderlines.some(line =>
-                    line.product.default_code === campaign.requirement_id
+                    line.product_id.default_code === campaign.requirement_id
                 );
 
                 if (!hasRequiredProduct) {
@@ -450,17 +424,17 @@ patch(PaymentScreen.prototype, {
                 // Verificar la cantidad del producto requerido en la orden
                 const requiredQuantity = this.getProductQuantityInOrder(order, requiredProduct.id);
                 if (requiredQuantity >= campaign.minimum_quantity && requiredQuantity <= campaign.benefit_unit_limit) {
-                    let hasProducts = orderlines.filter(p => p.product.default_code === campaign.requirement_id);
+                    let hasProducts = orderlines.filter(p => p.product_id.default_code === campaign.requirement_id);
                     let totalRelatedProducts = 0;
                     if (hasProducts) {
                         orderlines.forEach(product => {
                             totalRelatedProducts += product.get_price_with_tax();
-                            if (product.product.default_code === campaign.requirement_id) {
+                            if (product.product_id.default_code === campaign.requirement_id) {
                                 updateProductsToCampaign(product);
                             }
                         })
                     }
-                    this.campaignValidationState.hasAccumulatePoints = true;
+                    this.state.hasAccumulatePoints = true;
                     await this.addRewardProductToOrder(order, rewardProduct, campaign, totalRelatedProducts);
                 } else {
                     this.env.services.notification.add(
@@ -469,13 +443,12 @@ patch(PaymentScreen.prototype, {
                     );
                 }
             }
-            // HACK: Revisado
+            // NOTE: Revisado V18.0
             // Validación producto - discount
             else if (campaign.rule_type === 'product' && campaign.reward_type === 'discount') {
-                return
                 const orderlines = order.get_orderlines();
                 const hasRequiredProduct = orderlines.filter(line =>
-                    line.product.default_code === campaign.requirement_id
+                    line.product_id.default_code === campaign.requirement_id
                 );
 
                 if (hasRequiredProduct.length === 0) {
@@ -493,7 +466,7 @@ patch(PaymentScreen.prototype, {
                 const amountCheck = amount >= campaign.minimum_amount;
                 if (qtyCheck && amountCheck) {
                     // Agregar el producto de recompensa a la orden
-                    this.campaignValidationState.hasAccumulatePoints = true;
+                    this.state.hasAccumulatePoints = true;
                     await this.addDiscountToOrder(order, campaign, requiredProduct);
                 } else {
                     this.env.services.notification.add(
@@ -507,7 +480,7 @@ patch(PaymentScreen.prototype, {
                     })
                 }
             }
-            // HACK: Revisado
+            // NOTE: Revisado V18.0
             // Validación categoría - discount
             else if (campaign.rule_type === 'category' && campaign.reward_type === 'discount') {
                 // Validar si hay productos en la orden que pertenezcan a la categoría requerida
@@ -530,18 +503,16 @@ patch(PaymentScreen.prototype, {
                             order.removeOrderline(line);
                         }
                     })
-                    this.campaignValidationState.hasAccumulatePoints = false;
+                    this.state.hasAccumulatePoints = false;
                     return;
                 }
                 // Aplicar descuento
                 this.state.hasAccumulatePoints = true;
                 await this.addDiscountToOrder(order, campaign, null, categoryTotal);
             }
-
             // Validación orden - discount
-            // HACK: Revisado
+            // NOTE: Revisado V18.0
             else if (campaign.rule_type === 'order' && campaign.reward_type === 'discount') {
-                return;
                 const orderTotal = order.get_subtotal();
                 if (orderTotal >= campaign.minimum_amount) {
                     const discount = orderTotal * (campaign.discount / 100)
@@ -551,7 +522,7 @@ patch(PaymentScreen.prototype, {
                     order.get_orderlines().forEach(line => {
                         updateProductsToCampaign(line)
                     })
-                    this.campaignValidationState.hasAccumulatePoints = true;
+                    this.state.hasAccumulatePoints = true;
                     await this.addDiscountToOrder(order, campaign, null, orderTotal);
                 }
                 else {
@@ -565,6 +536,94 @@ patch(PaymentScreen.prototype, {
 
         } catch (error) {
             console.error(`Error validando campaña ${campaign.id}:`, error);
+        }
+    },
+
+    /**
+     * Busca un producto en Odoo por su código por defecto
+     */
+    async findProductByCode(defaultCode) {
+        try {
+            const products = await this.pos.data.call(
+                "product.product",
+                "search_read",
+                [[['default_code', '=', defaultCode], ['available_in_pos', '=', true]]],
+                {
+                    fields: ['id', 'name', 'default_code', 'list_price'],
+                    limit: 1
+                }
+            );
+
+            return products && products.length > 0 ? products[0] : null;
+        } catch (error) {
+            console.error(`Error buscando producto ${defaultCode}:`, error);
+            return null;
+        }
+    },
+
+    /**
+     * Obtiene la cantidad total de un producto en la orden actual
+     */
+    getProductQuantityInOrder(order, productId) {
+        const orderlines = order.get_orderlines();
+        let totalQuantity = 0;
+
+        for (const line of orderlines) {
+            if (line.product_id.id === productId) {
+                totalQuantity += line.get_quantity();
+                updateProductsToCampaign(line);
+            }
+        }
+
+        return totalQuantity;
+    },
+
+    /**
+     * Agrega el producto de recompensa a la orden
+     */
+    async addRewardProductToOrder(order, rewardProduct, campaign, benefit_amount) {
+        try {
+            // Verificar si el producto de recompensa ya está en la orden
+            const existingLine = order.get_orderlines().find(line => line.product_id.id === rewardProduct.id);
+
+            if (existingLine) {
+                return;
+            }
+
+            const posProduct = this.pos.models['product.product'].find(p => p.id === rewardProduct.id || p.barcode === rewardProduct.id);
+            if (!posProduct) {
+                return;
+            }
+
+            // Agregar el producto a la orden con precio 0 (recompensa gratuita)
+            await reactive(this.pos).addLineToCurrentOrder({ product_id: posProduct.id });
+            const selectedLine = order.get_selected_orderline();
+            if (selectedLine) {
+                selectedLine.set_unit_price(0);
+                selectedLine.set_discount(100);
+                const lealRedemptionData = {
+                    is_campaign_reward: true,
+                    campaign_id: campaign.campaign_id || null,
+                    promotion_code: campaign.promotion_code || null,
+                    benefit_amount: benefit_amount,
+                    has_accumulated: false,
+                    odoo_id: selectedLine.id || null,
+                    odoo_order_uuid: order.uuid || null,
+                    product_id: rewardProduct.id || null,
+                };
+                const lealCampaignRedeemData = localStorage.getItem('leal_campaign_redeem_data') ? JSON.parse(localStorage.getItem('leal_campaign_redeem_data')) : [];
+                lealCampaignRedeemData.push(lealRedemptionData);
+                localStorage.setItem('leal_campaign_redeem_data', JSON.stringify(lealCampaignRedeemData));
+            }
+
+
+            // Mostrar notificación al usuario
+            this.env.services.notification.add(
+                `Se ha agregado el producto ${rewardProduct.name} a la orden. Campaña: ${campaign.campaign_name}`,
+                { type: 'success', sticky: true, }
+            );
+        } catch (error) {
+            console.error(`Error agregando producto de recompensa:`, error);
         }
     },
 
@@ -606,7 +665,6 @@ patch(PaymentScreen.prototype, {
     async getCategoryTotalInOrder(orderlines, categoryName) {
         let total = 0;
         for (const line of orderlines) {
-            //console.log("Línea de orden: ***>", line);
             const productCategories = await this.getProductCategories(line.product_id.id, categoryName);
             if (productCategories) {
                 updateProductsToCampaign(line);
@@ -617,86 +675,214 @@ patch(PaymentScreen.prototype, {
     },
 
     async addDiscountToOrder(order, campaign, requiredProduct, categoryTotal = 0) {
-        const existingLine = order.get_orderlines().find(line => line.product_id.default_code === 'DISC_LEAL');
-        if (existingLine) {
+        if (this._addingDiscount) {
             return;
         }
-        let discountAmount = 0;
+
+        // Calcular monto de descuento y beneficio antes de cualquier early return
         const discountPercentage = parseFloat(campaign.reward) || 0;
+        let discountAmount = 0;
         let benefit_amount = 0;
         if (categoryTotal > 0) {
             discountAmount = (categoryTotal * discountPercentage) / 100;
             benefit_amount = categoryTotal - discountAmount;
-        }
-        else {
-            const productTotal = requiredProduct.list_price;
+        } else {
+            const productTotal = requiredProduct ? requiredProduct.list_price : 0;
             discountAmount = (productTotal * discountPercentage) / 100;
             benefit_amount = productTotal - discountAmount;
         }
 
-        // Validate against max discount amount
         if (campaign.max_discount_amount && discountAmount > campaign.max_discount_amount) {
             discountAmount = campaign.max_discount_amount;
         }
 
-        // If discount amount is 0 or negative, don't apply discount
+        // Si el descuento es nulo o negativo, no continuar
         if (discountAmount <= 0) {
             return;
         }
 
-        let discountProducts = await this.pos.data.call(
-            "product.product",
-            "search_read",
-            [[['default_code', '=', 'DISC_LEAL']]],
-            {
-                fields: ['id'],
-                limit: 1
-            }
-        );
-
-        let discountProduct;
-
-        if (!discountProducts || discountProducts.length === 0) {
-            this.env.services.notification.add(
-                `No es posible agregar descuento para la campaña ${campaign.campaign_name} debido a que el descuento con referencia interna 'DISC_LEAL' no fue encontrado.`,
-                { type: 'warning', sticky: true, }
-            );
-            return;
-        } else {
-            discountProduct = this.pos.models['product.product'].find(p => {
-                return p.id === discountProducts[0].id;
-            });
-        }
-
-        await reactive(this.pos).addLineToCurrentOrder({ product_id: discountProducts[0].id });
-        const selectedLine = order.get_selected_orderline();
-        if (selectedLine) {
-            selectedLine.set_unit_price(-discountAmount);
-        }
-
-        const orderlines = order.get_orderlines();
-        const discountLine = orderlines[orderlines.length - 1];
-        if (discountLine) {
-            discountLine.set_customer_note(`Descuento por campaña: ${campaign.campaign_name} (${discountPercentage}%)`);
-        }
-        const lealCampaignRedeemData = localStorage.getItem('leal_campaign_redeem_data') ? JSON.parse(localStorage.getItem('leal_campaign_redeem_data')) : [];
-        lealCampaignRedeemData.push({
-
-            is_campaign_reward: true,
-            campaign_id: campaign.campaign_id,
-            promotion_code: campaign.promotion_code,
-            benefit_amount: benefit_amount,
-            has_accumulated: false,
-            odoo_id: discountLine.id,
-            odoo_order_uuid: discountLine.uuid,
+        // Verificar si ya existe una línea DISC_LEAL en la orden
+        const hasExisting = order.get_orderlines().some(line => {
+            return (line.product && line.product.default_code === 'DISC_LEAL') ||
+                (line.product_id && line.product_id.default_code === 'DISC_LEAL');
         });
-        localStorage.setItem('leal_campaign_redeem_data', JSON.stringify(lealCampaignRedeemData));
 
-        this.env.services.notification.add(
-            `Se ha agregado el descuento a la orden. Campaña: ${campaign.campaign_name} - Descuento: $${discountAmount.toFixed(2)}`,
-            { type: 'success', sticky: true, }
-        );
+        // Si ya existe, sincronizar las líneas DISC_LEAL presentes en la orden al localStorage y salir
+        if (hasExisting) {
+            const lealCampaignRedeemData = localStorage.getItem('leal_campaign_redeem_data') ? JSON.parse(localStorage.getItem('leal_campaign_redeem_data')) : [];
 
+            const orderlines = order.get_orderlines();
+            const discountLinesInOrder = orderlines.filter(line => {
+                return (line.product && line.product.default_code === 'DISC_LEAL') ||
+                    (line.product_id && line.product_id.default_code === 'DISC_LEAL');
+            });
+
+            for (const line of discountLinesInOrder) {
+                const lineId = line.id || null;
+                const lineUuid = line.uuid || null;
+                const productId = (line.product && line.product.id) || (line.product_id && line.product_id.id) || null;
+
+                const exists = lealCampaignRedeemData.some(item => item.is_campaign_reward && (
+                    item.odoo_id === lineId ||
+                    item.odoo_order_uuid === lineUuid ||
+                    item.product_id === productId
+                ));
+
+                if (!exists) {
+                    lealCampaignRedeemData.push({
+                        is_campaign_reward: true,
+                        campaign_id: campaign.campaign_id || null,
+                        promotion_code: campaign.promotion_code || null,
+                        benefit_amount: benefit_amount,
+                        has_accumulated: false,
+                        odoo_id: lineId,
+                        odoo_order_uuid: lineUuid,
+                        product_id: productId,
+                    });
+                }
+            }
+
+            localStorage.setItem('leal_campaign_redeem_data', JSON.stringify(lealCampaignRedeemData));
+            return;
+        }
+
+        this._addingDiscount = true;
+        try {
+            // discountAmount y benefit_amount ya calculados arriba
+
+            let discountProducts = await this.pos.data.call(
+                "product.product",
+                "search_read",
+                [[['default_code', '=', 'DISC_LEAL']]],
+                {
+                    fields: ['id'],
+                    limit: 1
+                }
+            );
+
+            if (!discountProducts || discountProducts.length === 0) {
+                this.env.services.notification.add(
+                    `No es posible agregar descuento para la campaña ${campaign.campaign_name} debido a que el descuento con referencia interna 'DISC_LEAL' no fue encontrado.`,
+                    { type: 'warning', sticky: true, }
+                );
+                return;
+            }
+
+            const stillHasExisting = order.get_orderlines().some(line => {
+                return (line.product && line.product.default_code === 'DISC_LEAL') ||
+                    (line.product_id && line.product_id.default_code === 'DISC_LEAL');
+            });
+            if (stillHasExisting) {
+                // En caso de carrera, volver a sincronizar por seguridad
+                const lealCampaignRedeemData = localStorage.getItem('leal_campaign_redeem_data') ? JSON.parse(localStorage.getItem('leal_campaign_redeem_data')) : [];
+                const orderlines = order.get_orderlines();
+                const discountLinesInOrder = orderlines.filter(line => {
+                    return (line.product && line.product.default_code === 'DISC_LEAL') ||
+                        (line.product_id && line.product_id.default_code === 'DISC_LEAL');
+                });
+                for (const line of discountLinesInOrder) {
+                    const lineId = line.id || null;
+                    const lineUuid = line.uuid || null;
+                    const productId = (line.product && line.product.id) || (line.product_id && line.product_id.id) || null;
+
+                    const exists = lealCampaignRedeemData.some(item => item.is_campaign_reward && (
+                        item.odoo_id === lineId ||
+                        item.odoo_order_uuid === lineUuid ||
+                        item.product_id === productId
+                    ));
+
+                    if (!exists) {
+                        lealCampaignRedeemData.push({
+                            is_campaign_reward: true,
+                            campaign_id: campaign.campaign_id || null,
+                            promotion_code: campaign.promotion_code || null,
+                            benefit_amount: benefit_amount,
+                            has_accumulated: false,
+                            odoo_id: lineId,
+                            odoo_order_uuid: lineUuid,
+                            product_id: productId,
+                        });
+                    }
+                }
+                localStorage.setItem('leal_campaign_redeem_data', JSON.stringify(lealCampaignRedeemData));
+                return;
+            }
+
+            await reactive(this.pos).addLineToCurrentOrder({ product_id: discountProducts[0].id });
+
+            const orderlines = order.get_orderlines();
+            let discountLine = orderlines.find(line => {
+                return (line.product && line.product.default_code === 'DISC_LEAL') ||
+                    (line.product_id && line.product_id.default_code === 'DISC_LEAL');
+            });
+
+            const allDiscountLines = orderlines.filter(line => {
+                return (line.product && line.product.default_code === 'DISC_LEAL') ||
+                    (line.product_id && line.product_id.default_code === 'DISC_LEAL');
+            });
+            if (allDiscountLines.length > 1) {
+                for (let i = 1; i < allDiscountLines.length; i++) {
+                    try { order.removeOrderline(allDiscountLines[i]); } catch (_) { }
+                }
+                discountLine = allDiscountLines[0];
+            }
+
+            const selectedLine = order.get_selected_orderline();
+            if (selectedLine && ((selectedLine.product && selectedLine.product.default_code === 'DISC_LEAL') || (selectedLine.product_id && selectedLine.product_id.default_code === 'DISC_LEAL'))) {
+                selectedLine.set_unit_price(-discountAmount);
+            } else if (discountLine) {
+                try {
+                    discountLine.set_unit_price(-discountAmount);
+                } catch (_) { }
+            }
+
+            if (discountLine) {
+                try {
+                    discountLine.set_customer_note(`Descuento por campaña: ${campaign.campaign_name} (${discountPercentage}%)`);
+                } catch (_) { }
+            }
+
+            // Ahora sincronizar todas las líneas DISC_LEAL en la orden al localStorage (evitar duplicados)
+            const lealCampaignRedeemDataFinal = localStorage.getItem('leal_campaign_redeem_data') ? JSON.parse(localStorage.getItem('leal_campaign_redeem_data')) : [];
+            const discountLinesInOrderFinal = order.get_orderlines().filter(line => {
+                return (line.product && line.product.default_code === 'DISC_LEAL') ||
+                    (line.product_id && line.product_id.default_code === 'DISC_LEAL');
+            });
+
+            for (const line of discountLinesInOrderFinal) {
+                const lineId = line.id || null;
+                const lineUuid = line.uuid || null;
+                const productId = (line.product && line.product.id) || (line.product_id && line.product_id.id) || null;
+
+                const exists = lealCampaignRedeemDataFinal.some(item => item.is_campaign_reward && (
+                    item.odoo_id === lineId ||
+                    item.odoo_order_uuid === lineUuid ||
+                    item.product_id === productId
+                ));
+
+                if (!exists) {
+                    lealCampaignRedeemDataFinal.push({
+                        is_campaign_reward: true,
+                        campaign_id: campaign.campaign_id || null,
+                        promotion_code: campaign.promotion_code || null,
+                        benefit_amount: benefit_amount,
+                        has_accumulated: false,
+                        odoo_id: lineId,
+                        odoo_order_uuid: lineUuid,
+                        product_id: productId,
+                    });
+                }
+            }
+
+            localStorage.setItem('leal_campaign_redeem_data', JSON.stringify(lealCampaignRedeemDataFinal));
+
+            this.env.services.notification.add(
+                `Se ha agregado el descuento a la orden. Campaña: ${campaign.campaign_name} - Descuento: $${discountAmount.toFixed(2)}`,
+                { type: 'success', sticky: true, }
+            );
+        } finally {
+            this._addingDiscount = false;
+        }
     },
 
     // Método para agregar una nueva línea de pago leal
@@ -759,7 +945,6 @@ patch(PaymentScreen.prototype, {
 
     // Método que valida si hay redención por campañas y acumula puntos
     async accumulatePoints(order) {
-        const orderlines = order.get_orderlines();
         let acumlationData = {};
         let acumlationItems = [];
         let totalAcum = 0;
@@ -798,7 +983,7 @@ patch(PaymentScreen.prototype, {
         acumlationData["id_externo"] = this.pos.config.id;
         acumlationData["transaccion"] = {};
         acumlationData["transaccion"]["clave"] = order.uuid;
-        acumlationData["transaccion"]["noFactura"] = order.name + " " + Date.now();
+        acumlationData["transaccion"]["noFactura"] = order.pos_reference + " " + Date.now();
         acumlationData["transaccion"]["fecha"] = order.date_order;
         acumlationData["transaccion"]["fechaApertura"] = order.date_order;
         acumlationData["transaccion"]["fechaCierre"] = order.date_order;

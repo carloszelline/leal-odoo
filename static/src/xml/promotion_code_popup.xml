@@ -33,7 +33,7 @@
                         
                         <!-- Input para código de promoción -->
                         <div class="mb-3">
-                            <label class="form-label text-muted" style="font-size: 0.9rem; font-weight: 500;">Confirme los últimos <t t-out="state.hiddenCharacters"/> dígitoss:</label>
+                            <label class="form-label text-muted" style="font-size: 0.9rem; font-weight: 500;">Confirme los últimos <t t-out="state.hiddenCharacters"/> dígitos:</label>
                             <input 
                                 type="text" 
                                 class="form-control" 

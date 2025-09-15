@@ -8,7 +8,6 @@ import { LealPointsChoicePopup } from "./leal_points_choice_popup";
 
 
 export function isRefund(order) {
-    console.log("Validando si la orden es una devolución...", order);
     const orderlines = order.get_orderlines();
     const isRefund = orderlines.some(line => line.refunded_orderline_id);
     return isRefund;
@@ -73,7 +72,6 @@ export async function refundAction(order, env, pos) {
         [refund_data],
         {}
     );
-    console.log("Orden anulada: ", resp_refund);
     if (resp_refund.code !== 100) {
         env.services.ui.unblock();
         if (resp_refund.message.includes("no ha sido encontrada")) {
@@ -135,11 +133,10 @@ export async function refundActionDiscItem(order, env) {
                                 args: [refund_data],
                                 kwargs: {},
                             });
-                            console.log("Orden anulada: ", resp_refund);
                         }
                     }
                 } else {
-                    console.log(`No se pudo obtener el nombre de la orden para la línea ${orderline.refunded_orderline_id}`);
+                    console.warn(`No se pudo obtener el nombre de la orden para la línea ${orderline.refunded_orderline_id}`);
                 }
 
             } catch (error) {
@@ -433,19 +430,8 @@ export function updateProductsToCampaign(orderline) {
     if (orderline.product_id.default_code == 'DISC_LEAL') {
         return;
     }
-    let tax = orderline.get_tax()
-    if (tax && tax.length > 0) {
-        tax = tax[0]
-    }
-    else {
-        tax = {
-            name: '0%',
-            amount: 0
-        }
-    }
-    // const totalUnit = parseFloat(orderline.price / orderline.quantity)
-    const ivaUnit = parseFloat(orderline.get_unit_price() * (tax.amount / 100))
-    console.log("orderline", orderline);
+
+    const ivaUnit = parseFloat(orderline.get_tax() / orderline.qty) || 0
     const data_campaign = {
         "is_campaign": true,
         "idLinea": orderline.id,
@@ -454,9 +440,9 @@ export function updateProductsToCampaign(orderline) {
         "descripcionAdicional": `Categoría ${orderline.product_id.categ_id.name}`,
         "cantidad": orderline.qty,
         "precioTotal": orderline.get_price_with_tax(),
-        "precioUnidad": orderline.get_unit_price(),
+        "precioUnidad": orderline.get_taxed_lst_unit_price(),
         "impuestoUnidad": ivaUnit,
-        "tipoImpuesto": `iva ${tax.name}`,
+        "tipoImpuesto": orderline.tax_ids[0].name || '0% IVA',
         "descuento": 0,
         "idExternoCategoria": "",
         "nombreCategoria": "",

@@ -16,7 +16,6 @@ export async function redeemCampaign(env, order, lealCustomerUid, acumlationData
         )
         if (redeem_data !== null && ("is_campaign_reward" in redeem_data) && redeem_data.is_campaign_reward) {
             // Obtener configuración de hidden_characters
-            console.log("Obteniendo configuración de hidden_characters para redención de campaña");
             let hiddenCharacters = 4;
             try {
                 const config = await env.services.pos.data.call(
@@ -41,8 +40,9 @@ export async function redeemCampaign(env, order, lealCustomerUid, acumlationData
             const promotionCode = promoResult?.promotionCode ?? null;
 
             if (confirmed && promotionCode) {
+                env.services.ui.block();
                 const lastDigitsOriginal = redeem_data.promotion_code.slice(-hiddenCharacters);
-                if (promotionCode === lastDigitsOriginal) {
+                if (String(promotionCode).toLowerCase() === lastDigitsOriginal.toLowerCase()) {
                     //Acumulación de puntos
                     const resultAccumulation = await env.services.pos.data.call(
                         "leal.api.settings",
@@ -52,98 +52,19 @@ export async function redeemCampaign(env, order, lealCustomerUid, acumlationData
                     );
 
                     if (resultAccumulation.message !== null && resultAccumulation.code != 100) {
-                        this.env.services.notification.add(
+                        env.services.ui.unblock();
+                        env.services.notification.add(
                             "Error al acumular puntos Leal: " + resultAccumulation.message,
                             { type: 'danger', sticky: true, }
                         );
                         return false;
                     }
-                    const transactionId = resultAccumulation.id_transaccion || null;
-                    console.log("ID de transacción recibido para la redención de campaña:", transactionId);
-                }
-                else {
-                    env.services.notification.add(
-                        _t(`Los últimos ${hiddenCharacters} dígitos ingresados no coinciden con el código de promoción.`),
-                        { type: "danger" }
-                    );
-                    return false;
-                }
-
-            }
-            else {
-                console.log('Redención cancelada por el usuario');
-                return false;
-            }
-
-        }
-    }
-
-
-    return false;
-    for (const line of orderlines) {
-        const redeem_data = line.get_leal_campaign_redeem_data();
-        if (redeem_data === undefined) {
-            continue;
-        }
-        const commerce = await env.services.rpc("/web/dataset/call_kw", {
-            model: "leal.user.data",
-            method: "search_read",
-            args: [[['activo', '=', true]]],
-            kwargs: {
-                fields: ['uid_cms', 'id_comercio', 'nombre_comercio', 'id_sucursal', 'tiene_otp'],
-                limit: 1
-            }
-        });
-        if (redeem_data !== null && ("is_campaign_reward" in redeem_data) && redeem_data.is_campaign_reward) {
-            // Obtener configuración de hidden_characters
-            let hiddenCharacters = 4;
-            try {
-                const config = await env.services.rpc("/web/dataset/call_kw", {
-                    model: "leal.api.settings",
-                    method: "search_read",
-                    args: [[['active', '=', true]]],
-                    kwargs: {
-                        fields: ['hidden_characters'],
-                        limit: 1
-                    }
-                });
-                hiddenCharacters = config[0].hidden_characters || 4;
-            } catch (error) {
-                console.warn("No se pudo cargar la configuración de hidden_characters, usando valor por defecto:", error);
-            }
-
-            const { confirmed, payload } = await env.services.popup.add(PromotionCodePopup, {
-                title: _t("Código de Promoción"),
-                body: _t("Confirme el código de promoción para continuar"),
-                promotionCode: redeem_data.promotion_code
-            });
-
-            if (confirmed && payload.promotionCode) {
-                const lastDigitsOriginal = redeem_data.promotion_code.slice(-hiddenCharacters);
-                if (payload.promotionCode === lastDigitsOriginal) {
-
-                    //Acumulación de puntos
-                    const resultAccumulation = await env.services.rpc("/web/dataset/call_kw", {
-                        model: "leal.api.settings",
-                        method: "leal_accumulation",
-                        args: [acumlationData],
-                        kwargs: {}
-                    });
-
-                    if (resultAccumulation.message !== null && resultAccumulation.code != 100) {
-                        this.env.services.notification.add(
-                            "Error al acumular puntos Leal: " + resultAccumulation.message,
-                            { type: 'danger', sticky: true, }
-                        );
-                        return false;
-                    }
-
                     const transactionId = resultAccumulation.id_transaccion || null;
                     if (!transactionId) {
+                        env.services.ui.unblock();
                         console.error("No se recibió ID de transacción para la redención de campaña.");
                         return false;
                     }
-
                     let redeem = {
                         "code": redeem_data.promotion_code,
                         "transaction_id": transactionId,
@@ -154,19 +75,34 @@ export async function redeemCampaign(env, order, lealCustomerUid, acumlationData
                         "benefit_amount": redeem_data.benefit_amount,
                         "note": ""
                     }
-                    const result = await env.services.rpc("/web/dataset/call_kw", {
-                        model: "leal.api.settings",
-                        method: "leal_campaign_redeem",
-                        args: [redeem],
-                        kwargs: {}
-                    });
+                    const result = await env.services.pos.data.call(
+                        "leal.api.settings",
+                        "leal_campaign_redeem",
+                        [redeem],
+                        {}
+                    );
                     if (result.status === 'success') {
+                        env.services.ui.unblock();
                         env.services.notification.add(
                             _t(`Redención exitosa: ${result.message}`),
                             { type: "success" }
                         );
+                        //Borrado de data de redención
+                        localStorage.removeItem('leal_campaign_redeem_data');
+                        try {
+                            await env.services.pos.data.call(
+                                "leal.customer.campaign",
+                                "delete_customer_campaigns",
+                                [lealCustomerUid, env.services.pos.config.id],
+                                {}
+                            );
+                        } catch (error) {
+                            console.error("Error al guardar campañas del cliente después de la redención:", error);
+                        }
+
                         return true;
                     } else {
+                        env.services.ui.unblock();
                         env.services.notification.add(
                             _t(`Error haciendo redención de campañas. ${result.message}`),
                             { type: "danger" }
@@ -174,17 +110,24 @@ export async function redeemCampaign(env, order, lealCustomerUid, acumlationData
                         return false;
                     }
 
-                } else {
+                }
+                else {
+                    env.services.ui.unblock();
                     env.services.notification.add(
                         _t(`Los últimos ${hiddenCharacters} dígitos ingresados no coinciden con el código de promoción.`),
                         { type: "danger" }
                     );
                     return false;
                 }
-            } else {
-                console.log('Redención cancelada por el usuario');
+
+            }
+            else {
+                console.warn('Redención cancelada por el usuario');
                 return false;
             }
+
         }
     }
+
+    return true;
 }

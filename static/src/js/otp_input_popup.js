@@ -28,7 +28,6 @@ export class OTPInputPopup extends Component {
             countdown: "00:01",
             isComplete: false
         });
-        //this.rpc = useService("rpc");
         this.startCountdown();
     }
 
@@ -50,17 +49,16 @@ export class OTPInputPopup extends Component {
     }
 
     async onResend() {
-        return false;
         this.state.isResending = true;
         const data = localStorage.getItem("_leal_redeem_data");
         const results = JSON.parse(data);
         try {
-            await this.rpc("/web/dataset/call_kw", {
-                model: "leal.api.settings",
-                method: "send_otp_to_customer",
-                args: [results],
-                kwargs: {}
-            });
+            await this.env.services.pos.data.call(
+                "leal.api.settings",
+                "send_otp_to_customer",
+                [results],
+                {}
+            );
 
             this.env.services.notification.add(
                 "Código OTP reenviado exitosamente",

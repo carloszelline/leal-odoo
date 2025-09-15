@@ -12,8 +12,6 @@ export async function lealLogin(usuario, contrasena) {
         }),
     });
     const data = await apiCall.json();
-    console.log("Response from Leal API:", data.data);
-
     if (data.code == 100) {
         localStorage.setItem("_leal_token", data.data.token);
         localStorage.setItem("_leal_refresh_token", data.data.refresh_token);

@@ -37,7 +37,6 @@ patch(PosOrderline.prototype, {
         const result = super.getDisplayData(...arguments);
         // Ocultar la nota interna si contiene información sensible de Leal
         if (result.internalNote && result.internalNote.includes("uid_customer")) {
-            console.log("Ocultando nota interna con datos de Leal:", result.internalNote);
             result.internalNote = "";
         }
         return result;

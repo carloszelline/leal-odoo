@@ -56,7 +56,8 @@ class LealAccumulateResponse(models.Model):
         if customer:
             vals['customer_id'] = customer.id
             
-        return self.create(vals)
+        # Use sudo to ensure the system can persist external API responses
+        return self.sudo().create(vals)
     
     def name_get(self):
         """

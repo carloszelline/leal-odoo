@@ -138,7 +138,6 @@ patch(ControlButtons.prototype, {
                     return;
                 }
                 const posCustomer = this.pos.models['res.partner'].find(p => p.id === odooCustomer[0].id);
-                console.log("posCustomer:", posCustomer);
                 if (posCustomer) {
                     currentOrder.set_partner(posCustomer);
                 }

@@ -29,13 +29,15 @@ patch(ProductScreen.prototype, {
             if (partner && (!previousPartner || previousPartner.id !== partner.id)) {
                 this.validateCustomerCampaign(partner);
             }
+            else {
+                this.validateCustomerCampaign(partner);
+            }
 
             return result;
         };
     },
 
     async validateCustomerCampaign(partner) {
-        console.log("Validando campañas para el cliente:", partner);
         this.env.services.ui.block();
         if (!partner) {
             this.env.services.ui.unblock();
@@ -83,9 +85,6 @@ patch(ProductScreen.prototype, {
                 [customerUID],
                 {}
             );
-
-            console.log("Campañas del cliente obtenidas:", customerCampaigns);
-
 
             if (customerCampaigns.statusCode === 200 && customerCampaigns.data && customerCampaigns.data.length > 0) {
                 // Verificar nuevamente si el componente sigue activo antes de la tercera llamada RPC
