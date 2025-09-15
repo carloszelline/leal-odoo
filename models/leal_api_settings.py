@@ -441,7 +441,7 @@ class LealApiSettings(models.Model):
                 'Authorization': f'Bearer {token}'
             }
             
-            search_url = f"{config.api_url}/usu_usuarios/buscar_usuario/{user.id_comercio}/{document_number}"
+            search_url = f"{config.api_url}/usu_usuarios/buscar_usuario/{user.id_comercio}/{document_number}?soloCedula=s"
             
             _logger.info(f"[LEAL] Buscando cliente en: {search_url} con documento: {document_number}")
             
